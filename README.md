@@ -115,6 +115,8 @@ każdym wdrożeniu doprowadza wszystko do stanu z repozytorium:
    `sprawy@domofon.mleczki.pl` → Worker. Bez reguły catch-all, więc inne subdomeny (np. radzymin) są nietknięte.
 6. Sprawdzenie przez Cytrus i publiczny adres, że `/healthz` zwraca wersję z tagu.
 
+Sekrety ustawisz skryptem `scripts/setup-secrets.sh`; skąd wziąć każdy z nich: [docs/sekrety.md](docs/sekrety.md).
+
 Tagi i release'y powstają zawsze; samo wdrożenie włącza zmienna repozytorium `DEPLOY_PRODUCTION=true`. Sekrety (repozytorium lub środowisko `production`):
 
 | Sekret | Skąd |
