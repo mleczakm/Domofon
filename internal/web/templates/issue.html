@@ -1,0 +1,66 @@
+{{define "content"}}
+{{$d := .Data}}{{$i := .Data.Issue}}{{$slug := .Tenant.Slug}}
+<div class="stack" style="gap:10px">
+<a href="/{{$slug}}/">← Wszystkie sprawy</a>
+<div class="row"><span class="pill {{$i.Status}}">{{$i.StatusLabel}}</span><span class="pill">{{category $i.Category}}</span>{{if eq $i.Visibility "private"}}<span class="pill">Tylko autor i zarządca</span>{{end}}</div>
+<h1>#{{$i.Number}} {{$i.Title}}</h1>
+</div>
+<div class="issue-page">
+<div class="timeline">
+<div id="timeline" class="stack">{{template "timeline" .}}</div>
+<section class="card stack" aria-label="Dodaj wpis">
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack">{{template "csrf" .CSRF}}
+{{if $d.CanWrite}}
+<div class="kinds" role="radiogroup" aria-label="Rodzaj wpisu">
+<label><input type="radio" name="kind" value="to_manager" checked>Wiadomość do zarządcy</label>
+<label><input type="radio" name="kind" value="comment">Komentarz dla sąsiadów</label>
+</div>
+<p class="hint">Wiadomość do zarządcy pójdzie e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>
+{{else}}
+<input type="hidden" name="kind" value="comment">
+<p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.</p>
+{{end}}
+<label class="sr-only" for="body">Treść wpisu</label>
+<textarea id="body" name="body" rows="4" required></textarea>
+<div class="row"><button class="btn primary" type="submit" style="margin-left:auto">Wyślij</button></div>
+</form>
+</section>
+</div>
+<aside>
+<section class="card stack">
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/obserwuj">{{template "csrf" .CSRF}}<button class="btn toggle follow" type="submit" aria-pressed="{{$i.Following}}">{{template "bellicon"}}{{if $i.Following}}Obserwujesz{{else}}Obserwuj sprawę{{end}}</button></form>
+{{if not $d.IsAuthor}}<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/popieram">{{template "csrf" .CSRF}}<button class="btn toggle support" type="submit" aria-pressed="{{$i.Supporting}}">Mnie też dotyczy · {{plural $i.Supporters "lokal" "lokale" "lokali"}}</button></form>{{end}}
+<p class="muted">Obserwuje {{plural $d.Followers "osoba" "osoby" "osób"}}. Liczba lokali trafia do kolejnych wiadomości do zarządcy.</p>
+</section>
+<section class="card stack">
+<h2 style="font-size:17px">Szczegóły</h2>
+<dl class="dl">
+<dt>Autor</dt><dd>{{$i.Author.ShortName}}{{if $i.AuthorUnit}} · lok. {{$i.AuthorUnit}}{{end}}</dd>
+<dt>Założona</dt><dd>{{human $i.CreatedAt}}</dd>
+<dt>Widoczność</dt><dd>{{if eq $i.Visibility "all"}}Wszyscy mieszkańcy{{else}}Autor i zarządca{{end}}</dd>
+</dl>
+{{if or $d.IsAuthor .Admin}}
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/status">{{template "csrf" .CSRF}}
+{{if eq $i.Status "closed"}}<input type="hidden" name="status" value="open"><button class="btn toggle" type="submit">Otwórz ponownie</button>
+{{else}}<input type="hidden" name="status" value="closed"><button class="btn toggle" type="submit">Zamknij sprawę</button>{{end}}
+</form>
+{{end}}
+</section>
+</aside>
+</div>
+{{end}}
+
+{{define "timeline"}}
+{{range .Data.Entries}}
+{{if eq .Kind "status"}}
+<p class="entry status" id="wpis-{{.ID}}" data-entry="{{.ID}}">{{.AuthorLabel}} {{.Body}} · {{human .CreatedAt}}</p>
+{{else}}
+<article class="card entry {{.Kind}}" id="wpis-{{.ID}}" data-entry="{{.ID}}">
+<div class="head"><span class="who">{{.AuthorLabel}}</span>
+{{if eq .Kind "to_manager"}}<span class="tag out">Wysłano do zarządcy e-mailem</span>{{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">Komentarz dla sąsiadów</span>{{end}}
+<span class="when">{{human .CreatedAt}}</span></div>
+<div class="body">{{paragraphs .Body}}</div>
+</article>
+{{end}}
+{{end}}
+{{end}}

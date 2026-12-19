@@ -1,0 +1,11 @@
+{{define "content"}}
+<section class="card narrow stack">
+<h1>Domofon wspólnoty {{.Tenant.Name}}</h1>
+<p>Miejsce na sprawy do zarządcy budynku{{if .Tenant.Address}} przy {{.Tenant.Address}}{{end}}. Zgłaszasz usterkę lub pytanie, zarządca dostaje e-mail, a jego odpowiedź widzisz tutaj razem z sąsiadami, których sprawa dotyczy.</p>
+<p>Dostęp mają tylko mieszkańcy i właściciele lokali: konto aktywuje administrator wspólnoty.</p>
+<div class="row">
+<a class="btn primary big" href="/{{.Tenant.Slug}}/rejestracja">{{if .User}}Dołącz do wspólnoty{{else}}Załóż konto{{end}}</a>
+{{if not .User}}<a class="btn big" href="/logowanie?dalej=/{{.Tenant.Slug}}/">Mam konto, loguję się</a>{{end}}
+</div>
+</section>
+{{end}}

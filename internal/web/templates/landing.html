@@ -1,0 +1,53 @@
+{{define "header"}}
+<header class="top"><div class="wrap">
+<a class="brand" href="/">{{template "logo" 32}}<span>Domofon</span></a>
+<nav class="nav" aria-label="Menu" style="margin-left:auto;align-items:center"><a href="#jak">Jak to działa</a><a href="#dla-kogo">Dla kogo</a><a class="btn primary" href="#kontakt" style="padding:0 18px;border:0">Porozmawiajmy</a></nav>
+</div></header>
+{{end}}
+{{define "main"}}
+<section class="hero"><div class="wrap">
+<div class="copy">
+<h1>Sprawy wspólnoty do zarządcy. Odpowiedzi widzą wszyscy zainteresowani.</h1>
+<p class="lead">Mieszkańcy zgłaszają usterki i pytania w jednym miejscu. Zarządca dostaje zwykły e-mail i odpowiada ze swojej skrzynki, a odpowiedź od razu trafia do autora i sąsiadów, którzy obserwują sprawę.</p>
+<div class="row"><a class="btn primary big" href="#kontakt">Chcę Domofon dla swojej wspólnoty</a><a class="btn big" href="#jak">Zobacz, jak działa</a></div>
+</div>
+<div class="demo" aria-label="Przykładowa sprawa">
+<div class="card stack" style="gap:6px;padding:14px 16px"><div><span class="pill waiting">Czeka na odpowiedź</span></div><b style="font-family:var(--display);font-size:17px">Nie domyka się brama garażowa</b><span class="muted">Piotr S. · lok. 27 · popierają 3 lokale</span></div>
+<div class="card stack entry manager_reply" style="gap:6px;padding:14px 16px"><span class="tag in" style="align-self:flex-start">Zarządca odpowiedział e-mailem · przed chwilą</span><p style="font-size:14px">Serwis bramy zamówiony na środę. Do tego czasu brama działa w trybie ręcznym.</p></div>
+<div class="toast" style="animation:none">{{template "bellicon"}}<span>11 obserwujących dostało powiadomienie</span></div>
+</div>
+</div></section>
+
+<section class="section" id="jak"><div class="wrap stack" style="gap:28px">
+<h2 style="font-size:36px">Jak to działa</h2>
+<div class="grid3">
+<div class="card stack" style="gap:8px"><span class="step">1</span><h3>Mieszkańcy dołączają</h3><p class="muted">Rejestracja z numerem lokalu i rolą. Konto aktywuje administrator wspólnoty, więc w środku są tylko sąsiedzi.</p></div>
+<div class="card stack" style="gap:8px"><span class="step">2</span><h3>Sprawa idzie do zarządcy</h3><p class="muted">Zwykły e-mail z liczbą lokali, które popierają sprawę. Zarządca niczego nie instaluje i nigdzie się nie loguje.</p></div>
+<div class="card stack" style="gap:8px"><span class="step">3</span><h3>Odpowiedź wraca do wszystkich</h3><p class="muted">E-mail albo powiadomienie na żywo na stronie: kto obserwuje sprawę, ten wie pierwszy.</p></div>
+</div>
+</div></section>
+
+<section class="section alt" id="dla-kogo"><div class="wrap grid2">
+<div class="stack" style="gap:12px"><h2 style="font-size:30px">Dla wspólnot i mieszkańców</h2>
+<ul class="ticks"><li>Koniec z pytaniem „czy ktoś już to zgłaszał?”</li><li>Historia każdej sprawy w jednym miejscu</li><li>Dzwoneczek: obserwujesz tylko to, co Cię dotyczy</li><li>Działa na telefonie i komputerze</li></ul></div>
+<div class="stack" style="gap:12px"><h2 style="font-size:30px">Dla zarządcy</h2>
+<ul class="ticks"><li>Jedna odpowiedź zamiast dziesięciu takich samych maili</li><li>Bez nowego systemu i logowania: wystarczy poczta</li><li>Widać, ilu lokali dotyczy sprawa</li><li>Spokojniejsza skrzynka i mniej telefonów</li></ul></div>
+</div></section>
+
+<section class="section" id="kontakt"><div class="wrap contact">
+<div class="copy">
+<h2 style="font-size:36px">Porozmawiajmy o Twojej wspólnocie</h2>
+<p style="font-size:17px" class="muted">Napisz kilka słów o budynku. Odezwę się, pokażę Domofon na żywo i przygotuję adres dla Twojej wspólnoty, np. domofon.mleczki.pl/twoja-ulica.</p>
+<p class="muted">Michał Mleczko, twórca Domofonu</p>
+</div>
+<form class="card stack" method="post" action="{{.ContactURL}}">
+<input type="hidden" name="_subject" value="Domofon – zapytanie ze strony">
+<input type="text" name="_gotcha" tabindex="-1" autocomplete="off" aria-hidden="true" class="sr-only">
+<div class="row" style="align-items:flex-start"><div class="field" style="flex:1 1 180px"><label for="c-name">Imię i nazwisko</label><input id="c-name" name="name" autocomplete="name" required></div><div class="field" style="flex:1 1 180px"><label for="c-email">E-mail</label><input id="c-email" name="email" type="email" autocomplete="email" required></div></div>
+<div class="row" style="align-items:flex-start"><div class="field" style="flex:2 1 220px"><label for="c-address">Adres wspólnoty</label><input id="c-address" name="adres"></div><div class="field" style="flex:1 1 120px"><label for="c-units">Liczba lokali</label><input id="c-units" name="lokale" inputmode="numeric"></div></div>
+<div class="field"><label for="c-msg">Wiadomość</label><textarea id="c-msg" name="message" rows="4" required></textarea></div>
+<button class="btn primary big" type="submit">Wyślij</button>
+<p class="hint">Wiadomość trafia przez Formspree, Inc. (USA). Szczegóły w <a href="/polityka-prywatnosci">polityce prywatności</a>.</p>
+</form>
+</div></section>
+{{end}}

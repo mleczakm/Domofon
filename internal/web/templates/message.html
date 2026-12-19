@@ -1,0 +1,7 @@
+{{define "content"}}
+<section class="card narrow stack">
+<h1>{{.Data.Heading}}</h1>
+<p>{{.Data.Text}}</p>
+{{if .Data.LinkURL}}<p><a class="btn primary" href="{{.Data.LinkURL}}">{{.Data.LinkText}}</a></p>{{end}}
+</section>
+{{end}}

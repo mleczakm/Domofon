@@ -1,0 +1,405 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/mail"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/mleczakm/domofon/internal/auth"
+	"github.com/mleczakm/domofon/internal/store"
+)
+
+func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
+	s.page(w, r, "landing.html", "Domofon: sprawy wspólnoty do zarządcy", nil)
+}
+
+func (s *Server) privacy(w http.ResponseWriter, r *http.Request) {
+	s.page(w, r, "privacy.html", "Polityka prywatności", nil)
+}
+
+// tenantHome shows the issue list to members and an introduction to everyone else.
+func (s *Server) tenantHome(w http.ResponseWriter, r *http.Request) {
+	u, m := userFrom(r.Context()), memberFrom(r.Context())
+	if u != nil && (u.IsSuperadmin || m != nil && m.Approved()) {
+		s.issueList(w, r)
+		return
+	}
+	if m != nil && !m.Approved() {
+		http.Redirect(w, r, "/"+tenantFrom(r.Context()).Slug+"/oczekiwanie", http.StatusSeeOther)
+		return
+	}
+	s.page(w, r, "tenant_intro.html", tenantFrom(r.Context()).Name, nil)
+}
+
+type loginData struct {
+	Email, Next, Error string
+}
+
+func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
+	if userFrom(r.Context()) != nil {
+		http.Redirect(w, r, "/konto", http.StatusSeeOther)
+		return
+	}
+	s.page(w, r, "login.html", "Logowanie", loginData{Next: safeNext(r.URL.Query().Get("dalej"))})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "login", 10, time.Minute) {
+		return
+	}
+	d := loginData{Email: trimForm(r, "email"), Next: safeNext(r.PostFormValue("dalej"))}
+	u, err := s.Store.UserByEmail(r.Context(), d.Email)
+	if err != nil {
+		auth.CheckDummy(r.PostFormValue("password"))
+	}
+	if err != nil || !auth.CheckPassword(u.PasswordHash, r.PostFormValue("password")) {
+		d.Error = "Nieprawidłowy e-mail lub hasło."
+		s.render(w, r, http.StatusUnauthorized, "login.html", s.view(w, r, "Logowanie", d))
+		return
+	}
+	if !u.Verified() {
+		d.Error = "Najpierw potwierdź adres e-mail: kliknij link z wiadomości, którą wysłaliśmy po rejestracji."
+		s.render(w, r, http.StatusForbidden, "login.html", s.view(w, r, "Logowanie", d))
+		return
+	}
+	if err := s.startSession(w, r, u.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	next := d.Next
+	if next == "" {
+		next = "/konto"
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		_ = s.Store.DeleteSession(r.Context(), auth.HashToken(c.Value))
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
+	http.Redirect(w, r, "/logowanie", http.StatusSeeOther)
+}
+
+type accountRow struct {
+	Membership store.Membership
+	Tenant     store.Tenant
+}
+
+// account lists the communities of the user, or goes straight to the only one.
+func (s *Server) account(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r.Context())
+	if u == nil {
+		http.Redirect(w, r, "/logowanie", http.StatusSeeOther)
+		return
+	}
+	ms, ts, err := s.Store.MembershipsOfUser(r.Context(), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(ms) == 1 && !u.IsSuperadmin {
+		http.Redirect(w, r, "/"+ts[0].Slug+"/", http.StatusSeeOther)
+		return
+	}
+	rows := make([]accountRow, len(ms))
+	for i := range ms {
+		rows[i] = accountRow{ms[i], ts[i]}
+	}
+	data := map[string]any{"Rows": rows}
+	if u.IsSuperadmin {
+		all, err := s.Store.Tenants(r.Context())
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		data["All"] = all
+	}
+	s.page(w, r, "account.html", "Twoje wspólnoty", data)
+}
+
+type registerData struct {
+	FirstName, LastName, Email, Unit, Role string
+	Errors                                 map[string]string
+	Joining                                bool // logged in, only joins this community
+}
+
+func (s *Server) registerForm(w http.ResponseWriter, r *http.Request) {
+	if m := memberFrom(r.Context()); m != nil {
+		http.Redirect(w, r, "/"+tenantFrom(r.Context()).Slug+"/", http.StatusSeeOther)
+		return
+	}
+	s.page(w, r, "register.html", "Załóż konto", registerData{Role: "both", Joining: userFrom(r.Context()) != nil})
+}
+
+var validRoles = map[string]bool{"owner": true, "resident": true, "both": true}
+
+func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "register", 5, 10*time.Minute) {
+		return
+	}
+	ctx := r.Context()
+	t := tenantFrom(ctx)
+	current := userFrom(ctx)
+	if memberFrom(ctx) != nil {
+		http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
+		return
+	}
+	d := registerData{
+		FirstName: trimForm(r, "first_name"), LastName: trimForm(r, "last_name"), Email: trimForm(r, "email"),
+		Unit: trimForm(r, "unit"), Role: r.PostFormValue("role"), Errors: map[string]string{}, Joining: current != nil,
+	}
+	password := r.PostFormValue("password")
+	if current == nil {
+		if d.FirstName == "" {
+			d.Errors["first_name"] = "Podaj imię."
+		}
+		if d.LastName == "" {
+			d.Errors["last_name"] = "Podaj nazwisko."
+		}
+		if a, err := mail.ParseAddress(d.Email); err != nil || a.Address != d.Email || len(d.Email) > 200 {
+			d.Errors["email"] = "Podaj poprawny adres e-mail."
+		}
+		if err := auth.ValidatePassword(password); err != nil {
+			d.Errors["password"] = err.Error()
+		}
+	}
+	if d.Unit == "" || len(d.Unit) > 20 {
+		d.Errors["unit"] = "Podaj numer lokalu."
+	}
+	if !validRoles[d.Role] {
+		d.Errors["role"] = "Wybierz rolę."
+	}
+	if r.PostFormValue("consent") == "" {
+		d.Errors["consent"] = "Bez zgody nie możemy założyć konta."
+	}
+	if !s.turnstileOK(r) {
+		d.Errors["turnstile"] = "Potwierdź, że nie jesteś robotem."
+	}
+	if len(d.Errors) > 0 {
+		s.render(w, r, http.StatusUnprocessableEntity, "register.html", s.view(w, r, "Załóż konto", d))
+		return
+	}
+
+	if current != nil {
+		if _, err := s.Store.CreateMembership(ctx, t.ID, current.ID, d.Unit, d.Role); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.notifyAdminsNewMember(ctx, t, *current, d.Unit)
+		http.Redirect(w, r, "/"+t.Slug+"/oczekiwanie", http.StatusSeeOther)
+		return
+	}
+
+	existing, err := s.Store.UserByEmail(ctx, d.Email)
+	switch {
+	case err == nil:
+		// Do not reveal whether the address has an account: tell its owner by e-mail instead.
+		s.mailExistingAccount(ctx, t, existing)
+	case isNotFound(err):
+		hash, err := auth.HashPassword(password)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		u, err := s.Store.CreateUser(ctx, store.User{Email: d.Email, FirstName: d.FirstName, LastName: d.LastName, PasswordHash: hash})
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if _, err := s.Store.CreateMembership(ctx, t.ID, u.ID, d.Unit, d.Role); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := s.sendVerification(ctx, t, u); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	default:
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "message.html", s.view(w, r, "Sprawdź skrzynkę", message{
+		Heading: "Sprawdź skrzynkę",
+		Text: "Wysłaliśmy wiadomość na " + d.Email + ". Kliknij link w środku, żeby potwierdzić adres. " +
+			"Potem administrator wspólnoty sprawdzi zgłoszenie i aktywuje konto. Link jest ważny 24 godziny.",
+	}))
+}
+
+func (s *Server) sendVerification(ctx context.Context, t *store.Tenant, u store.User) error {
+	token := auth.RandomToken(32)
+	if err := s.Store.CreateToken(ctx, auth.HashToken(token), u.ID, "verify", t.ID, 24*time.Hour); err != nil {
+		return err
+	}
+	link := s.Cfg.BaseURL.String() + "/potwierdz/" + token
+	body := fmt.Sprintf("Dzień dobry %s,\n\nktoś (miejmy nadzieję, że Ty) założył konto w Domofonie wspólnoty %s.\n"+
+		"Potwierdź adres e-mail, klikając link (ważny 24 godziny):\n\n%s\n\n"+
+		"Po potwierdzeniu administrator wspólnoty sprawdzi zgłoszenie i aktywuje konto.\n"+
+		"Jeśli to nie Ty, zignoruj tę wiadomość.\n\n-- \nDomofon %s\n%s/%s/\n",
+		u.FirstName, t.Name, link, t.Name, s.Cfg.BaseURL, t.Slug)
+	return s.enqueueSystem(ctx, t.ID, u.Email, "Potwierdź adres e-mail – Domofon "+t.Name, body)
+}
+
+func (s *Server) mailExistingAccount(ctx context.Context, t *store.Tenant, u store.User) {
+	body := fmt.Sprintf("Dzień dobry %s,\n\nktoś próbował założyć konto w Domofonie wspólnoty %s na ten adres, "+
+		"ale masz już u nas konto.\n\nZaloguj się (%s/logowanie?dalej=/%s/rejestracja) i dołącz do wspólnoty, "+
+		"albo ustaw nowe hasło: %s/haslo\n\nJeśli to nie Ty, zignoruj tę wiadomość.\n",
+		u.FirstName, t.Name, s.Cfg.BaseURL, t.Slug, s.Cfg.BaseURL)
+	if err := s.enqueueSystem(ctx, t.ID, u.Email, "Masz już konto w Domofonie", body); err != nil {
+		s.Log.Error("mail existing account", "err", err)
+	}
+}
+
+func (s *Server) verifyEmail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID, tenantID, err := s.Store.UseToken(ctx, auth.HashToken(chi.URLParam(r, "token")), "verify")
+	if err != nil {
+		s.render(w, r, http.StatusGone, "message.html", s.view(w, r, "Link wygasł", message{
+			Heading: "Ten link już nie działa",
+			Text:    "Link był już użyty albo minęły 24 godziny. Jeśli konto nie jest jeszcze potwierdzone, zarejestruj się ponownie.",
+		}))
+		return
+	}
+	if err := s.Store.MarkVerified(ctx, userID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	u, err := s.Store.UserByID(ctx, userID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.startSession(w, r, u.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if tenantID > 0 {
+		t, err := s.Store.TenantByID(ctx, tenantID)
+		if err == nil {
+			if m, err := s.Store.Membership(ctx, t.ID, u.ID); err == nil && m.Status == "pending" {
+				s.notifyAdminsNewMember(ctx, &t, u, m.Unit)
+			}
+			http.Redirect(w, r, "/"+t.Slug+"/oczekiwanie", http.StatusSeeOther)
+			return
+		}
+	}
+	http.Redirect(w, r, "/konto", http.StatusSeeOther)
+}
+
+func (s *Server) pending(w http.ResponseWriter, r *http.Request) {
+	t, u, m := tenantFrom(r.Context()), userFrom(r.Context()), memberFrom(r.Context())
+	if u == nil {
+		http.Redirect(w, r, "/logowanie?dalej=/"+t.Slug+"/oczekiwanie", http.StatusSeeOther)
+		return
+	}
+	if m == nil {
+		http.Redirect(w, r, "/"+t.Slug+"/rejestracja", http.StatusSeeOther)
+		return
+	}
+	if m.Approved() {
+		http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
+		return
+	}
+	s.page(w, r, "pending.html", "Czekasz na akceptację", nil)
+}
+
+func (s *Server) resetRequestForm(w http.ResponseWriter, r *http.Request) {
+	s.page(w, r, "reset_request.html", "Nowe hasło", nil)
+}
+
+func (s *Server) resetRequest(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "reset", 5, 10*time.Minute) {
+		return
+	}
+	ctx := r.Context()
+	email := trimForm(r, "email")
+	if u, err := s.Store.UserByEmail(ctx, email); err == nil {
+		token := auth.RandomToken(32)
+		if err := s.Store.CreateToken(ctx, auth.HashToken(token), u.ID, "reset", 0, time.Hour); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		body := fmt.Sprintf("Dzień dobry %s,\n\nustaw nowe hasło do Domofonu, klikając link (ważny godzinę):\n\n%s/haslo/%s\n\nJeśli to nie Ty prosisz o zmianę, zignoruj tę wiadomość.\n",
+			u.FirstName, s.Cfg.BaseURL, token)
+		if err := s.enqueueSystem(ctx, 0, u.Email, "Nowe hasło do Domofonu", body); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	s.render(w, r, http.StatusOK, "message.html", s.view(w, r, "Sprawdź skrzynkę", message{
+		Heading: "Sprawdź skrzynkę",
+		Text:    "Jeśli " + email + " ma konto w Domofonie, wysłaliśmy tam link do ustawienia nowego hasła.",
+	}))
+}
+
+func (s *Server) resetForm(w http.ResponseWriter, r *http.Request) {
+	s.page(w, r, "reset.html", "Ustaw nowe hasło", map[string]string{"Token": chi.URLParam(r, "token")})
+}
+
+func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, "reset", 5, 10*time.Minute) {
+		return
+	}
+	token := chi.URLParam(r, "token")
+	password := r.PostFormValue("password")
+	if err := auth.ValidatePassword(password); err != nil {
+		s.render(w, r, http.StatusUnprocessableEntity, "reset.html", s.view(w, r, "Ustaw nowe hasło", map[string]string{"Token": token, "Error": err.Error()}))
+		return
+	}
+	userID, _, err := s.Store.UseToken(r.Context(), auth.HashToken(token), "reset")
+	if err != nil {
+		s.render(w, r, http.StatusGone, "message.html", s.view(w, r, "Link wygasł", message{
+			Heading: "Ten link już nie działa", Text: "Poproś o nowy link do zmiany hasła.", LinkURL: "/haslo", LinkText: "Wyślij nowy link",
+		}))
+		return
+	}
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.Store.SetPassword(r.Context(), userID, hash); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The link came by e-mail, so the address is confirmed.
+	_ = s.Store.MarkVerified(r.Context(), userID)
+	if err := s.startSession(w, r, userID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.setFlash(w, "Hasło zmienione.")
+	http.Redirect(w, r, "/konto", http.StatusSeeOther)
+}
+
+// turnstileOK verifies Cloudflare Turnstile when it is configured.
+func (s *Server) turnstileOK(r *http.Request) bool {
+	if s.Cfg.TurnstileSecret == "" {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	form := url.Values{"secret": {s.Cfg.TurnstileSecret}, "response": {r.PostFormValue("cf-turnstile-response")}, "remoteip": {clientIP(r)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://challenges.cloudflare.com/turnstile/v0/siteverify", strings.NewReader(form.Encode()))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		s.Log.Warn("turnstile", "err", err)
+		return false
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Success bool `json:"success"`
+	}
+	return json.NewDecoder(resp.Body).Decode(&out) == nil && out.Success
+}

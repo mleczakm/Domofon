@@ -1,0 +1,13 @@
+{{define "content"}}
+<section class="card narrow stack">
+<h1>Zaloguj się</h1>
+{{if .Data.Error}}<p class="error" role="alert">{{.Data.Error}}</p>{{end}}
+<form method="post" action="/logowanie" class="stack">
+{{template "csrf" .CSRF}}<input type="hidden" name="dalej" value="{{.Data.Next}}">
+<div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required value="{{.Data.Email}}"></div>
+<div class="field"><label for="password">Hasło</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+<button class="btn primary big" type="submit">Zaloguj się</button>
+</form>
+<p class="muted"><a href="/haslo">Nie pamiętasz hasła?</a> Konto zakładasz na stronie swojej wspólnoty, np. domofon.mleczki.pl/nazwa-ulicy.</p>
+</section>
+{{end}}

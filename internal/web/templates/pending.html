@@ -1,0 +1,16 @@
+{{define "content"}}
+<section class="card narrow stack">
+{{if eq .Member.Status "pending"}}
+<h1>Prawie gotowe, {{.User.FirstName}}</h1>
+<p>Twoje zgłoszenie czeka na akceptację administratora wspólnoty {{.Tenant.Name}}. Napiszemy na {{.User.Email}}, gdy tylko zdecyduje.</p>
+<div class="card" style="background:var(--surface-2)"><b>Zgłoszone dane</b><br>{{.User.FullName}} · lokal {{.Member.Unit}} · {{roleLabel .Member.Role}}</div>
+{{else if eq .Member.Status "rejected"}}
+<h1>Zgłoszenie odrzucone</h1>
+<p>Administrator wspólnoty {{.Tenant.Name}} nie zaakceptował zgłoszenia.{{if .Member.RejectReason}} Powód: {{.Member.RejectReason}}{{end}}</p>
+<p>Jeśli to pomyłka, skontaktuj się z administratorem wspólnoty.</p>
+{{else}}
+<h1>Konto zablokowane</h1>
+<p>Dostęp do Domofonu wspólnoty {{.Tenant.Name}} jest zablokowany. Skontaktuj się z administratorem wspólnoty.</p>
+{{end}}
+</section>
+{{end}}

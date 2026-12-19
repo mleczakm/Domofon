@@ -1,0 +1,22 @@
+{{define "content"}}
+<div class="row" style="align-items:flex-end">
+<div class="stack" style="gap:4px"><h1>Sprawy wspólnoty</h1><p class="muted">{{plural .Data.Counts.all "otwarta sprawa" "otwarte sprawy" "otwartych spraw"}} · {{plural .Data.Counts.waiting "czeka" "czekają" "czeka"}} na zarządcę</p></div>
+<a class="btn primary big" href="/{{.Tenant.Slug}}/sprawy/nowa" style="margin-left:auto">+ Nowa sprawa</a>
+</div>
+<div class="tabs">
+<nav class="tabs" aria-label="Widok listy">
+{{$d := .Data}}{{$slug := .Tenant.Slug}}
+{{range .Data.Tabs}}<a class="tab" href="/{{$slug}}/?widok={{.Key}}"{{if eq $d.Tab .Key}} aria-current="page"{{end}}>{{.Label}}{{if eq .Key "following"}} · {{$d.Counts.following}}{{else if eq .Key "mine"}} · {{$d.Counts.mine}}{{else if eq .Key "waiting"}} · {{$d.Counts.waiting}}{{else if eq .Key "all"}} · {{$d.Counts.all}}{{end}}</a>{{end}}
+</nav>
+<form class="search" method="get" action="/{{.Tenant.Slug}}/" role="search">
+<input type="hidden" name="widok" value="{{.Data.Tab}}">
+<label class="sr-only" for="q">Szukaj w sprawach</label><input id="q" type="search" name="q" value="{{.Data.Query}}" placeholder="Szukaj w sprawach">
+<button class="btn" type="submit">Szukaj</button>
+</form>
+</div>
+<div class="newbar" hidden><a class="btn primary" href="">Są nowe zmiany – odśwież listę</a></div>
+{{$csrf := .CSRF}}{{$back := printf "/%s/?widok=%s" .Tenant.Slug .Data.Tab}}
+{{range .Data.Issues}}{{template "issuecard" card . $slug $csrf $back}}{{else}}
+<div class="card empty">{{if .Data.Query}}Nic nie znaleziono.{{else if eq .Data.Tab "following"}}Nie obserwujesz jeszcze żadnej sprawy. Kliknij dzwoneczek przy sprawie, żeby dostawać powiadomienia.{{else}}Tu pojawią się sprawy zgłoszone do zarządcy.{{end}}</div>
+{{end}}
+{{end}}

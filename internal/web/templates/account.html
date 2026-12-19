@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>Twoje wspólnoty</h1>
+{{if .Data.Rows}}
+<div class="stack">
+{{range .Data.Rows}}
+<a class="card row" href="/{{.Tenant.Slug}}/" style="text-decoration:none;color:inherit">
+<div class="stack" style="gap:4px;flex:1"><b>{{.Tenant.Name}}</b><span class="muted">lokal {{.Membership.Unit}} · {{roleLabel .Membership.Role}}</span></div>
+{{if eq .Membership.Status "approved"}}<span class="pill closed">Aktywne</span>{{else if eq .Membership.Status "pending"}}<span class="pill waiting">Czeka na akceptację</span>{{else if eq .Membership.Status "rejected"}}<span class="pill">Odrzucone</span>{{else}}<span class="pill">Zablokowane</span>{{end}}
+</a>
+{{end}}
+</div>
+{{else}}
+<p class="card">Nie należysz jeszcze do żadnej wspólnoty. Wejdź na adres swojej wspólnoty, np. domofon.mleczki.pl/nazwa-ulicy, i dołącz do niej.</p>
+{{end}}
+{{if .Data.All}}
+<h2>Wszystkie wspólnoty (superadmin)</h2>
+<div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:30%">Wspólnota</th><th scope="col" style="width:25%">Adres</th><th scope="col" style="width:45%">Zarządca</th></tr></thead><tbody>
+{{range .Data.All}}<tr><th scope="row"><a href="/{{.Slug}}/">{{.Name}}</a></th><td>{{.Address}}</td><td>{{.ManagerEmails}}</td></tr>{{end}}
+</tbody></table></div>
+<p class="muted">Nową wspólnotę zakładasz komendą <code>domofon tenant-create</code> na serwerze.</p>
+{{end}}
+{{end}}
