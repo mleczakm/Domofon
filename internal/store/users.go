@@ -35,11 +35,25 @@ func (u User) Verified() bool { return !u.EmailVerifiedAt.IsZero() }
 
 const userCols = `id, email, first_name, last_name, password_hash, email_verified_at, is_superadmin`
 
+// userScan collects the columns of userCols; call done after Scan.
+type userScan struct {
+	u        *User
+	verified sql.NullString
+}
+
+func newUserScan(u *User) *userScan { return &userScan{u: u} }
+
+func (x *userScan) dest() []any {
+	return []any{&x.u.ID, &x.u.Email, &x.u.FirstName, &x.u.LastName, &x.u.PasswordHash, &x.verified, &x.u.IsSuperadmin}
+}
+
+func (x *userScan) done() { x.u.EmailVerifiedAt = nullTime(x.verified) }
+
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
-	var verified sql.NullString
-	err := row.Scan(&u.ID, &u.Email, &u.FirstName, &u.LastName, &u.PasswordHash, &verified, &u.IsSuperadmin)
-	u.EmailVerifiedAt = nullTime(verified)
+	x := newUserScan(&u)
+	err := row.Scan(x.dest()...)
+	x.done()
 	return u, notFound(err)
 }
 
@@ -100,7 +114,12 @@ type Membership struct {
 	EmailNew     bool
 	EmailComment bool
 	EmailStatus  bool
-	CreatedAt    time.Time
+	// messages to the manager: scheduled (support/object before sending) and sent
+	NotifyScheduled bool
+	EmailScheduled  bool
+	NotifySent      bool
+	EmailSent       bool
+	CreatedAt       time.Time
 }
 
 // Approved reports whether the member has full access.
@@ -119,14 +138,30 @@ func RoleLabel(role string) string {
 	return role
 }
 
-const membershipCols = `id, tenant_id, user_id, unit, role, status, is_admin, reject_reason, follow_new, email_reply, email_new, email_comment, email_status, created_at`
+const membershipCols = `id, tenant_id, user_id, unit, role, status, is_admin, reject_reason, follow_new, email_reply, email_new, email_comment, email_status, notify_scheduled, email_scheduled, notify_sent, email_sent, created_at`
+
+// memberScan collects the columns of membershipCols; call done after Scan.
+type memberScan struct {
+	m       *Membership
+	created string
+}
+
+func newMemberScan(m *Membership) *memberScan { return &memberScan{m: m} }
+
+func (x *memberScan) dest() []any {
+	m := x.m
+	return []any{&m.ID, &m.TenantID, &m.UserID, &m.Unit, &m.Role, &m.Status, &m.IsAdmin, &m.RejectReason,
+		&m.FollowNew, &m.EmailReply, &m.EmailNew, &m.EmailComment, &m.EmailStatus,
+		&m.NotifyScheduled, &m.EmailScheduled, &m.NotifySent, &m.EmailSent, &x.created}
+}
+
+func (x *memberScan) done() { x.m.CreatedAt = ParseTime(x.created) }
 
 func scanMembership(row interface{ Scan(...any) error }) (Membership, error) {
 	var m Membership
-	var created string
-	err := row.Scan(&m.ID, &m.TenantID, &m.UserID, &m.Unit, &m.Role, &m.Status, &m.IsAdmin, &m.RejectReason,
-		&m.FollowNew, &m.EmailReply, &m.EmailNew, &m.EmailComment, &m.EmailStatus, &created)
-	m.CreatedAt = ParseTime(created)
+	x := newMemberScan(&m)
+	err := row.Scan(x.dest()...)
+	x.done()
 	return m, notFound(err)
 }
 
@@ -147,8 +182,7 @@ func (s *Store) Membership(ctx context.Context, tenantID, userID int64) (Members
 
 // MembershipsOfUser lists a user's communities with their tenants.
 func (s *Store) MembershipsOfUser(ctx context.Context, userID int64) ([]Membership, []Tenant, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.id, m.tenant_id, m.user_id, m.unit, m.role, m.status, m.is_admin, m.reject_reason, m.follow_new, m.email_reply, m.email_new, m.email_comment, m.email_status, m.created_at,
-		t.id, t.slug, t.name, t.address, t.manager_emails, t.allowed_sender_domains
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+prefixed("m.", membershipCols)+`, `+prefixed("t.", tenantCols)+`
 		FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ? ORDER BY t.name`, userID)
 	if err != nil {
 		return nil, nil, err
@@ -159,13 +193,11 @@ func (s *Store) MembershipsOfUser(ctx context.Context, userID int64) ([]Membersh
 	for rows.Next() {
 		var m Membership
 		var t Tenant
-		var created string
-		if err := rows.Scan(&m.ID, &m.TenantID, &m.UserID, &m.Unit, &m.Role, &m.Status, &m.IsAdmin, &m.RejectReason,
-			&m.FollowNew, &m.EmailReply, &m.EmailNew, &m.EmailComment, &m.EmailStatus, &created,
-			&t.ID, &t.Slug, &t.Name, &t.Address, &t.ManagerEmails, &t.AllowedSenderDomains); err != nil {
+		x := newMemberScan(&m)
+		if err := rows.Scan(append(x.dest(), tenantDest(&t)...)...); err != nil {
 			return nil, nil, err
 		}
-		m.CreatedAt = ParseTime(created)
+		x.done()
 		ms = append(ms, m)
 		ts = append(ts, t)
 	}
@@ -181,8 +213,7 @@ type MemberRow struct {
 
 // Members lists memberships of a community with the given status; only verified e-mails are listed as pending.
 func (s *Store) Members(ctx context.Context, tenantID int64, status string) ([]MemberRow, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.id, m.tenant_id, m.user_id, m.unit, m.role, m.status, m.is_admin, m.reject_reason, m.follow_new, m.email_reply, m.email_new, m.email_comment, m.email_status, m.created_at,
-		u.id, u.email, u.first_name, u.last_name, u.password_hash, u.email_verified_at, u.is_superadmin,
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+prefixed("m.", membershipCols)+`, `+prefixed("u.", userCols)+`,
 		(NOT EXISTS (SELECT 1 FROM units WHERE tenant_id = m.tenant_id)) OR EXISTS (SELECT 1 FROM units x WHERE x.tenant_id = m.tenant_id AND x.number = m.unit)
 		FROM memberships m JOIN users u ON u.id = m.user_id
 		WHERE m.tenant_id = ? AND m.status = ? AND u.email_verified_at IS NOT NULL
@@ -194,16 +225,12 @@ func (s *Store) Members(ctx context.Context, tenantID int64, status string) ([]M
 	var out []MemberRow
 	for rows.Next() {
 		var r MemberRow
-		var created string
-		var verified sql.NullString
-		if err := rows.Scan(&r.ID, &r.TenantID, &r.UserID, &r.Unit, &r.Role, &r.Status, &r.IsAdmin, &r.RejectReason,
-			&r.FollowNew, &r.EmailReply, &r.EmailNew, &r.EmailComment, &r.EmailStatus, &created,
-			&r.User.ID, &r.User.Email, &r.User.FirstName, &r.User.LastName, &r.User.PasswordHash, &verified, &r.User.IsSuperadmin,
-			&r.UnitKnown); err != nil {
+		mx, ux := newMemberScan(&r.Membership), newUserScan(&r.User)
+		if err := rows.Scan(append(append(mx.dest(), ux.dest()...), &r.UnitKnown)...); err != nil {
 			return nil, err
 		}
-		r.CreatedAt = ParseTime(created)
-		r.User.EmailVerifiedAt = nullTime(verified)
+		mx.done()
+		ux.done()
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -230,14 +257,16 @@ func (s *Store) SetMemberAdmin(ctx context.Context, tenantID, userID int64, on b
 
 // UpdatePrefs stores notification preferences of a membership.
 func (s *Store) UpdatePrefs(ctx context.Context, m Membership) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE memberships SET follow_new = ?, email_reply = ?, email_new = ?, email_comment = ?, email_status = ? WHERE id = ? AND tenant_id = ?`,
-		m.FollowNew, m.EmailReply, m.EmailNew, m.EmailComment, m.EmailStatus, m.ID, m.TenantID)
+	_, err := s.DB.ExecContext(ctx, `UPDATE memberships SET follow_new = ?, email_reply = ?, email_new = ?, email_comment = ?, email_status = ?,
+		notify_scheduled = ?, email_scheduled = ?, notify_sent = ?, email_sent = ? WHERE id = ? AND tenant_id = ?`,
+		m.FollowNew, m.EmailReply, m.EmailNew, m.EmailComment, m.EmailStatus,
+		m.NotifyScheduled, m.EmailScheduled, m.NotifySent, m.EmailSent, m.ID, m.TenantID)
 	return err
 }
 
 // AdminsOf lists approved administrators of a community (for "new account to approve" mails).
 func (s *Store) AdminsOf(ctx context.Context, tenantID int64) ([]User, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT u.id, u.email, u.first_name, u.last_name, u.password_hash, u.email_verified_at, u.is_superadmin
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+prefixed("u.", userCols)+`
 		FROM users u JOIN memberships m ON m.user_id = u.id WHERE m.tenant_id = ? AND m.is_admin = 1 AND m.status = 'approved'`, tenantID)
 	if err != nil {
 		return nil, err
@@ -294,7 +323,7 @@ func (s *Store) CreateSession(ctx context.Context, hash string, userID int64, tt
 
 // SessionUser returns the user of a live session.
 func (s *Store) SessionUser(ctx context.Context, hash string) (User, error) {
-	return scanUser(s.DB.QueryRowContext(ctx, `SELECT u.id, u.email, u.first_name, u.last_name, u.password_hash, u.email_verified_at, u.is_superadmin
+	return scanUser(s.DB.QueryRowContext(ctx, `SELECT `+prefixed("u.", userCols)+`
 		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at > ?`, hash, s.ts()))
 }
 

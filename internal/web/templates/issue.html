@@ -16,6 +16,7 @@
 <label><input type="radio" name="kind" value="comment">Komentarz dla sąsiadów</label>
 </div>
 <p class="hint">Wiadomość do zarządcy pójdzie e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>
+<div class="field" style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{range delays}}<option value="{{.Hours}}"{{if eq .Hours $d.Delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Przed wysłaniem sąsiedzi dostaną powiadomienie i mogą wiadomość poprzeć albo zgłosić sprzeciw.</span></div>
 {{else}}
 <input type="hidden" name="kind" value="comment">
 <p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.</p>
@@ -51,15 +52,47 @@
 {{end}}
 
 {{define "timeline"}}
+{{$slug := .Tenant.Slug}}{{$n := .Data.Issue.Number}}{{$me := .User.ID}}{{$admin := .Admin}}{{$csrf := .CSRF}}
 {{range .Data.Entries}}
 {{if eq .Kind "status"}}
 <p class="entry status" id="wpis-{{.ID}}" data-entry="{{.ID}}">{{.AuthorLabel}} {{.Body}} · {{human .CreatedAt}}</p>
 {{else}}
-<article class="card entry {{.Kind}}" id="wpis-{{.ID}}" data-entry="{{.ID}}">
+<article class="card entry {{.Kind}}{{if eq .State "scheduled"}} scheduled{{else if eq .State "cancelled"}} cancelled{{end}}" id="wpis-{{.ID}}" data-entry="{{.ID}}">
 <div class="head"><span class="who">{{.AuthorLabel}}</span>
-{{if eq .Kind "to_manager"}}<span class="tag out">Wysłano do zarządcy e-mailem</span>{{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">Komentarz dla sąsiadów</span>{{end}}
+{{if eq .Kind "to_manager"}}
+{{if eq .State "scheduled"}}<span class="tag plan">Zaplanowana · wyjdzie {{sendTime .SendAt}}</span>
+{{else if eq .State "cancelled"}}<span class="tag">Wycofana, nie wysłano</span>
+{{else}}<span class="tag out">Wysłano do zarządcy e-mailem{{if not .SentAt.IsZero}} · {{human .SentAt}}{{end}}</span>{{end}}
+{{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">Komentarz dla sąsiadów</span>{{end}}
 <span class="when">{{human .CreatedAt}}</span></div>
 <div class="body">{{paragraphs .Body}}</div>
+{{if eq .Kind "to_manager"}}{{if ne .State "cancelled"}}
+<div class="reactions">
+<p class="muted">Popiera {{plural .Support "lokal" "lokale" "lokali"}}{{if .Object}} · sprzeciw: {{plural .Object "lokal" "lokale" "lokali"}}{{end}}</p>
+{{if .Objections}}<ul class="objections">{{range .Objections}}<li><b>{{.Label}}</b>{{if .Reason}}: {{.Reason}}{{else}} zgłasza sprzeciw{{end}}</li>{{end}}</ul>{{end}}
+{{if eq .State "scheduled"}}
+{{if or (eq .AuthorID $me) $admin}}
+<div class="row">
+<form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wyslij">{{template "csrf" $csrf}}<button class="btn primary" type="submit">Wyślij teraz</button></form>
+<form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wycofaj">{{template "csrf" $csrf}}<button class="btn danger" type="submit">Wycofaj</button></form>
+</div>
+{{end}}
+{{if ne .AuthorID $me}}
+<div class="row" style="align-items:flex-start">
+<form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/reakcja">{{template "csrf" $csrf}}
+{{if eq .Mine "support"}}<input type="hidden" name="kind" value=""><button class="btn toggle support" style="width:auto" type="submit" aria-pressed="true">Popierasz · cofnij</button>
+{{else}}<input type="hidden" name="kind" value="support"><button class="btn" type="submit" aria-pressed="false">Popieram</button>{{end}}
+</form>
+<form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/reakcja" class="row" style="flex:1 1 320px">{{template "csrf" $csrf}}
+{{if eq .Mine "object"}}<input type="hidden" name="kind" value=""><button class="btn" type="submit">Wycofaj sprzeciw</button>
+{{else}}<input type="hidden" name="kind" value="object"><label class="sr-only" for="reason-{{.ID}}">Powód sprzeciwu</label><input id="reason-{{.ID}}" name="reason" maxlength="500" placeholder="Powód sprzeciwu (opcjonalnie)" style="flex:1 1 200px;width:auto"><button class="btn" type="submit">Zgłoś sprzeciw</button>{{end}}
+</form>
+</div>
+<p class="hint">Poparcie doliczy Twój lokal do wiadomości. Sprzeciw zobaczą autor i sąsiedzi; zarządca go nie dostaje.</p>
+{{end}}
+{{end}}
+</div>
+{{end}}{{end}}
 </article>
 {{end}}
 {{end}}

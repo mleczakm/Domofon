@@ -12,13 +12,14 @@ import (
 	"strings"
 )
 
-// Addressing makes and checks the addresses and Message-IDs that tie a reply to an issue.
+// Addressing makes and checks the Message-IDs that tie a reply to an issue.
 //
-//	Message-ID: <slowackiego2.123.m45.k7f2qa3b@domofon.mleczki.pl>
-//	Reply-To:   s.slowackiego2.123.k7f2qa3b@domofon.mleczki.pl
+//	Message-ID: <slowackiego2.123.m45.k7f2qa3b9x@domofon.mleczki.pl>
 //
-// The token is an HMAC of slug and issue number, so nobody can guess an address that
-// lands in someone else's issue.
+// Replies go to the one address sprawy@domofon.mleczki.pl (a single Cloudflare Email
+// Routing rule, no zone-wide catch-all) and carry this ID in In-Reply-To/References.
+// The token is an HMAC of slug and issue number, so nobody can forge an ID that lands
+// in someone else's issue.
 type Addressing struct {
 	Domain string
 	Secret []byte
@@ -42,29 +43,12 @@ func (a Addressing) GenericMessageID(kind, random string) string {
 	return fmt.Sprintf("<%s.%s@%s>", kind, random, a.Domain)
 }
 
-// ReplyAddress returns the address a manager replies to for an issue.
-func (a Addressing) ReplyAddress(slug string, number int64) string {
-	return fmt.Sprintf("s.%s.%d.%s@%s", slug, number, a.token(slug, number), a.Domain)
-}
-
-var (
-	replyRe = regexp.MustCompile(`^s\.([a-z0-9-]+)\.(\d+)\.([a-z2-7]{10})$`)
-	msgIDRe = regexp.MustCompile(`^([a-z0-9-]+)\.(\d+)\.m\d+\.([a-z2-7]{10})$`)
-)
+var msgIDRe = regexp.MustCompile(`^([a-z0-9-]+)\.(\d+)\.m\d+\.([a-z2-7]{10})$`)
 
 // Ref points at an issue of a community.
 type Ref struct {
 	Slug   string
 	Number int64
-}
-
-// ParseReplyAddress checks an envelope recipient like s.slug.123.token@domain.
-func (a Addressing) ParseReplyAddress(addr string) (Ref, bool) {
-	local, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(addr)), "@")
-	if !ok || domain != a.Domain {
-		return Ref{}, false
-	}
-	return a.check(replyRe.FindStringSubmatch(local))
 }
 
 // ParseMessageID checks one of our Message-IDs found in In-Reply-To or References.

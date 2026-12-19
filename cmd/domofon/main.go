@@ -90,6 +90,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.S
 	}
 	sender := &mail.Sender{Store: st, SMTP: cfg.SMTP, DailyLimit: cfg.MailDailyLimit, Log: log, Wake: srv.WakeMail, LastOK: srv.MailSent}
 	go sender.Run(ctx)
+	go srv.RunDispatcher(ctx)
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()

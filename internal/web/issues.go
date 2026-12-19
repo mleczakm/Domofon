@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -13,10 +14,37 @@ import (
 
 var tabs = []struct{ Key, Label string }{
 	{"all", "Otwarte"},
+	{"scheduled", "Zaplanowane"},
 	{"following", "Obserwowane"},
 	{"mine", "Moje"},
 	{"waiting", "Czeka na zarządcę"},
 	{"closed", "Zamknięte"},
+}
+
+// delay is a choice of when a message goes to the manager.
+type delay struct {
+	Hours int
+	Label string
+}
+
+var delays = []delay{
+	{0, "Od razu"},
+	{2, "Za 2 godziny"},
+	{12, "Za 12 godzin"},
+	{24, "Za 24 godziny"},
+	{48, "Za 48 godzin"},
+}
+
+// formDelay reads the chosen delay, falling back to the community's default.
+func formDelay(r *http.Request, def int) int {
+	if h, err := strconv.Atoi(r.PostFormValue("delay")); err == nil {
+		for _, d := range delays {
+			if d.Hours == h {
+				return h
+			}
+		}
+	}
+	return def
 }
 
 type listData struct {
@@ -56,11 +84,12 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 
 type issueForm struct {
 	Title, Category, Visibility, Body string
+	Delay                             int
 	Errors                            map[string]string
 }
 
 func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
-	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all"})
+	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelayHours})
 	v.Nav = "issues"
 	s.render(w, r, http.StatusOK, "issue_new.html", v)
 }
@@ -68,7 +97,8 @@ func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
-	f := issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"), Errors: map[string]string{}}
+	f := issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
+		Delay: formDelay(r, t.SendDelayHours), Errors: map[string]string{}}
 	if n := len([]rune(f.Title)); n < 5 || n > 140 {
 		f.Errors["title"] = "Tytuł powinien mieć od 5 do 140 znaków."
 	}
@@ -91,17 +121,23 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, "issue_new.html", v)
 		return
 	}
-	issue, entry, err := s.Store.CreateIssue(ctx, t.ID, *u, f.Title, f.Category, f.Visibility, f.Body)
+	sendAt := s.Store.Now().Add(time.Duration(f.Delay) * time.Hour)
+	issue, entry, err := s.Store.CreateIssue(ctx, t.ID, *u, f.Title, f.Category, f.Visibility, f.Body, sendAt)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.mailManager(ctx, t, issue, entry, *u, m.Unit, m.Role, true); err != nil {
-		s.fail(w, r, err)
-		return
+	var told map[int64]bool
+	if f.Delay > 0 {
+		told = s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
+		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(sendAt)))
+	} else {
+		s.setFlash(w, "Sprawa wysłana do zarządcy. Dostaniesz powiadomienie, gdy odpowie.")
 	}
-	s.notify(ctx, event{Kind: "new_issue", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID})
-	s.setFlash(w, "Sprawa wysłana do zarządcy. Dostaniesz powiadomienie, gdy odpowie.")
+	s.notify(ctx, event{Kind: "new_issue", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, told)
+	if f.Delay == 0 {
+		s.DispatchDue(ctx)
+	}
 	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number), http.StatusSeeOther)
 }
 
@@ -126,6 +162,7 @@ func (s *Server) loadIssue(w http.ResponseWriter, r *http.Request) (store.Issue,
 }
 
 type issueData struct {
+	Delay     int // the community's default delay for new messages
 	Issue     store.Issue
 	Entries   []store.Entry
 	CanWrite  bool // author or admin may write to the manager
@@ -141,7 +178,7 @@ func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	entries, err := s.Store.Entries(ctx, t.ID, issue.ID)
+	entries, err := s.Store.Entries(ctx, t.ID, issue.ID, u.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -152,7 +189,7 @@ func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 	if ms := t.Managers(); len(ms) > 0 {
 		manager = ms[0]
 	}
-	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers)}
+	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelayHours}
 	d.CanWrite = d.IsAuthor || isAdmin(ctx)
 	v := s.view(w, r, fmt.Sprintf("#%d %s", issue.Number, issue.Title), d)
 	v.Nav = "issues"
@@ -186,25 +223,144 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		}
 		kind = "to_manager"
 	}
-	entry, err := s.Store.AddEntry(ctx, t.ID, issue.ID, kind, u.ID, u.ShortName(), body)
+	_ = s.Store.FollowIfUnset(ctx, issue.ID, u.ID)
+	if kind == "comment" {
+		entry, err := s.Store.AddEntry(ctx, t.ID, issue.ID, "comment", u.ID, u.ShortName(), body)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.notify(ctx, event{Kind: "comment", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
+		http.Redirect(w, r, back+"#wpis-"+strconv.FormatInt(entry.ID, 10), http.StatusSeeOther)
+		return
+	}
+	hours := formDelay(r, t.SendDelayHours)
+	sendAt := s.Store.Now().Add(time.Duration(hours) * time.Hour)
+	entry, err := s.Store.ScheduleMessage(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, sendAt)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	_ = s.Store.FollowIfUnset(ctx, issue.ID, u.ID)
-	if kind == "to_manager" {
-		unit, role := issue.AuthorUnit, issue.AuthorRole
-		if m := memberFrom(ctx); m != nil {
-			unit, role = m.Unit, m.Role
-		}
-		if err := s.mailManager(ctx, t, issue, entry, *u, unit, role, false); err != nil {
-			s.fail(w, r, err)
-			return
-		}
+	if hours > 0 {
+		s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
+		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(sendAt)))
+	} else {
+		s.DispatchDue(ctx)
 		s.setFlash(w, "Wiadomość wysłana do zarządcy.")
 	}
-	s.notify(ctx, event{Kind: kind, Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID})
 	http.Redirect(w, r, back+"#wpis-"+strconv.FormatInt(entry.ID, 10), http.StatusSeeOther)
+}
+
+// messageFromURL loads the issue and the scheduled message addressed by the URL.
+func (s *Server) messageFromURL(w http.ResponseWriter, r *http.Request) (store.Issue, store.Entry, bool) {
+	issue, ok := s.loadIssue(w, r)
+	if !ok {
+		return issue, store.Entry{}, false
+	}
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	entry, err := s.Store.EntryOf(r.Context(), tenantFrom(r.Context()).ID, issue.ID, id)
+	if err != nil || entry.Kind != "to_manager" {
+		s.notFound(w, r)
+		return issue, entry, false
+	}
+	return issue, entry, true
+}
+
+// react records support or objection to a scheduled message.
+func (s *Server) react(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	issue, entry, ok := s.messageFromURL(w, r)
+	if !ok {
+		return
+	}
+	back := fmt.Sprintf("/%s/sprawy/%d#wpis-%d", t.Slug, issue.Number, entry.ID)
+	if entry.State != "scheduled" {
+		s.setFlash(w, "Ta wiadomość została już wysłana albo wycofana.")
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+	if entry.AuthorID == u.ID {
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+	kind := r.PostFormValue("kind")
+	if kind != "support" && kind != "object" {
+		kind = ""
+	}
+	reason := strings.TrimSpace(r.PostFormValue("reason"))
+	if r := []rune(reason); len(r) > 500 {
+		reason = string(r[:500])
+	}
+	if err := s.Store.SetReaction(ctx, t.ID, issue.ID, entry.ID, u.ID, kind, reason); err != nil {
+		if isNotFound(err) {
+			s.notFound(w, r)
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	if kind == "object" && entry.Mine != "object" {
+		label := u.ShortName()
+		if m := memberFrom(ctx); m != nil {
+			label += " (lok. " + m.Unit + ")"
+		}
+		if reason != "" {
+			entry.Body = "Powód: " + reason
+		} else {
+			entry.Body = ""
+		}
+		s.notify(ctx, event{Kind: "objection", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID, Actor: label}, nil)
+	} else {
+		s.Hub.Broadcast(t.ID, "issue", map[string]any{"number": issue.Number})
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// sendNow lets the author (or an administrator) send a scheduled message at once.
+func (s *Server) sendNow(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	issue, entry, ok := s.messageFromURL(w, r)
+	if !ok {
+		return
+	}
+	if entry.AuthorID != u.ID && !isAdmin(ctx) {
+		http.Error(w, "Wysłać może autor wiadomości albo administrator.", http.StatusForbidden)
+		return
+	}
+	if moved, err := s.Store.SendNow(ctx, t.ID, entry.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	} else if moved {
+		s.DispatchDue(ctx)
+		s.setFlash(w, "Wiadomość wysłana do zarządcy.")
+	}
+	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d#wpis-%d", t.Slug, issue.Number, entry.ID), http.StatusSeeOther)
+}
+
+// withdraw cancels a scheduled message.
+func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	issue, entry, ok := s.messageFromURL(w, r)
+	if !ok {
+		return
+	}
+	if entry.AuthorID != u.ID && !isAdmin(ctx) {
+		http.Error(w, "Wycofać może autor wiadomości albo administrator.", http.StatusForbidden)
+		return
+	}
+	done, err := s.Store.WithdrawMessage(ctx, t.ID, issue.ID, entry.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if done {
+		s.setFlash(w, "Wiadomość wycofana, zarządca jej nie dostanie.")
+		s.Hub.Broadcast(t.ID, "issue", map[string]any{"number": issue.Number})
+	}
+	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number), http.StatusSeeOther)
 }
 
 func (s *Server) toggleFollow(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +415,7 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issue.Status = status
-	s.notify(ctx, event{Kind: "status", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID})
+	s.notify(ctx, event{Kind: "status", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
 	s.backTo(w, r, issue)
 }
 
@@ -311,6 +467,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	on := func(k string) bool { return r.PostFormValue(k) == "1" }
 	p := *m
 	p.FollowNew, p.EmailReply, p.EmailNew, p.EmailComment, p.EmailStatus = on("follow_new"), on("email_reply"), on("email_new"), on("email_comment"), on("email_status")
+	p.NotifyScheduled, p.EmailScheduled, p.NotifySent, p.EmailSent = on("notify_scheduled"), on("email_scheduled"), on("notify_sent"), on("email_sent")
 	if err := s.Store.UpdatePrefs(ctx, p); err != nil {
 		s.fail(w, r, err)
 		return

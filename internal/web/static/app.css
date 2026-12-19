@@ -194,3 +194,11 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; background:
   .issue .side { flex-direction: row; align-items: center; }
   .search { margin-left: 0; width: 100%; }
 }
+
+/* scheduled messages */
+.tag.plan, .pill.plan { background: var(--bell-soft); color: var(--bell-ink); border-color: transparent; }
+.entry.scheduled { border-color: var(--bell-line); }
+.entry.cancelled { opacity: .7; }
+.entry.cancelled .body { text-decoration: line-through; }
+.reactions { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+.objections { margin: 0; padding-left: 20px; font-size: 14px; color: var(--ink-2); }

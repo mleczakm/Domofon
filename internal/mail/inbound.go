@@ -253,12 +253,11 @@ func managerLabel(p Parsed) string {
 }
 
 func (rc *Receiver) match(ctx context.Context, d Delivery, p Parsed) Result {
-	ref, ok := rc.Addr.ParseReplyAddress(d.EnvelopeTo)
-	if !ok {
-		for _, id := range append(append([]string{}, p.InReplyTo...), p.References...) {
-			if ref, ok = rc.Addr.ParseMessageID(id); ok {
-				break
-			}
+	var ref Ref
+	ok := false
+	for _, id := range append(append([]string{}, p.InReplyTo...), p.References...) {
+		if ref, ok = rc.Addr.ParseMessageID(id); ok {
+			break
 		}
 	}
 	var tenant store.Tenant
@@ -278,7 +277,7 @@ func (rc *Receiver) match(ctx context.Context, d Delivery, p Parsed) Result {
 		return Result{Status: "ignored", Tenant: tenant, Note: "nadawca " + p.From + " nie jest na liście zarządcy"}
 	}
 	if !ok {
-		return Result{Status: "unmatched", Tenant: tenant, Note: "brak numeru sprawy w adresie, wątku i temacie"}
+		return Result{Status: "unmatched", Tenant: tenant, Note: "brak numeru sprawy w wątku i w temacie"}
 	}
 	domain := p.From[strings.LastIndexByte(p.From, '@')+1:]
 	if rc.DKIM != nil && !rc.DKIM(d.Raw, domain) {

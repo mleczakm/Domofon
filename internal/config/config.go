@@ -32,6 +32,9 @@ type Config struct {
 	TurnstileSiteKey    string
 	TurnstileSecret     string
 
+	// Version is reported by /healthz so a deploy can check that the new release serves traffic.
+	Version string
+
 	ShutdownTimeout time.Duration
 }
 
@@ -48,6 +51,7 @@ func Load() (Config, error) {
 		TurnstileSiteKey:    os.Getenv("TURNSTILE_SITE_KEY"),
 		TurnstileSecret:     os.Getenv("TURNSTILE_SECRET_KEY"),
 		ShutdownTimeout:     15 * time.Second,
+		Version:             env("APP_VERSION", "dev"),
 	}
 	base, err := url.Parse(strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"))
 	if err != nil || base.Host == "" {

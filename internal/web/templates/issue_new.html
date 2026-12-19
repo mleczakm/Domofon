@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="card stack" style="max-width:760px">
 <h1>Nowa sprawa do zarządcy</h1>
-<p class="muted">Sprawa pójdzie e-mailem do zarządcy wspólnoty. Odpowiedź zobaczysz tutaj i dostaniesz powiadomienie.</p>
+<p class="muted">Sprawa pójdzie e-mailem do zarządcy wspólnoty w wybranym terminie. Odpowiedź zobaczysz tutaj i dostaniesz powiadomienie.</p>
 <form method="post" action="/{{.Tenant.Slug}}/sprawy/nowa" class="stack">{{template "csrf" .CSRF}}
 <div class="field"><label for="title">Tytuł</label><input id="title" name="title" maxlength="140" required value="{{.Data.Title}}" placeholder="Np. Cieknący dach nad klatką B">{{with .Data.Errors.title}}<span class="error">{{.}}</span>{{end}}</div>
 <div class="row" style="align-items:flex-start">
@@ -9,7 +9,8 @@
 <div class="field" style="flex:1 1 220px"><label for="visibility">Kto widzi sprawę</label><select id="visibility" name="visibility"><option value="all"{{if eq .Data.Visibility "all"}} selected{{end}}>Wszyscy mieszkańcy</option><option value="private"{{if eq .Data.Visibility "private"}} selected{{end}}>Tylko ja i zarządca</option></select></div>
 </div>
 <div class="field"><label for="body">Treść wiadomości do zarządcy</label><textarea id="body" name="body" rows="9" required>{{.Data.Body}}</textarea><span class="hint">Pisz jak w zwykłym e-mailu: powitanie i podpis z numerem lokalu dodamy sami.</span>{{with .Data.Errors.body}}<span class="error">{{.}}</span>{{end}}</div>
-<div class="row"><button class="btn primary big" type="submit">Wyślij do zarządcy</button><a href="/{{.Tenant.Slug}}/">Anuluj</a></div>
+<div class="field" style="max-width:360px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{$dl := .Data.Delay}}{{range delays}}<option value="{{.Hours}}"{{if eq .Hours $dl}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Do czasu wysyłki sąsiedzi dostaną powiadomienie i mogą wiadomość poprzeć albo zgłosić sprzeciw. Możesz ją też wysłać wcześniej albo wycofać.</span></div>
+<div class="row"><button class="btn primary big" type="submit">Zapisz i zaplanuj</button><a href="/{{.Tenant.Slug}}/">Anuluj</a></div>
 </form>
 </section>
 {{end}}

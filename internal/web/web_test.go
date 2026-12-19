@@ -18,6 +18,7 @@ import (
 
 	"github.com/mleczakm/domofon/internal/auth"
 	"github.com/mleczakm/domofon/internal/config"
+	"github.com/mleczakm/domofon/internal/mail"
 	"github.com/mleczakm/domofon/internal/store"
 )
 
@@ -39,7 +40,8 @@ func newEnv(t *testing.T) *env {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	base, _ := url.Parse("http://domofon.test")
-	cfg := config.Config{BaseURL: base, Secret: []byte("test-secret-test-secret-test-secret"), MailDomain: "domofon.mleczki.pl", MailFromName: "Domofon", WebhookSecret: webhookSecret}
+	cfg := config.Config{BaseURL: base, Secret: []byte("test-secret-test-secret-test-secret"), MailDomain: "domofon.mleczki.pl", MailFromName: "Domofon", WebhookSecret: webhookSecret,
+		SMTP: mail.SMTPConfig{From: "sprawy@domofon.mleczki.pl"}, Version: "test-1"}
 	srv, err := New(cfg, st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -222,12 +224,12 @@ func TestFullFlow(t *testing.T) {
 	e.approve(admin, "slowackiego2", "marta@example.com")
 
 	// Jan opens an issue: it goes to the manager
-	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Cieknący dach nad klatką B"}, "category": {"usterka"}, "visibility": {"all"}, "body": {"Po opadach kapie woda na 4. piętrze."}})
+	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Cieknący dach nad klatką B"}, "category": {"usterka"}, "visibility": {"all"}, "body": {"Po opadach kapie woda na 4. piętrze."}, "delay": {"0"}})
 	if code != http.StatusOK || !strings.Contains(body, "#1 Cieknący dach") {
 		t.Fatalf("create issue: %d", code)
 	}
 	toManager := e.lastMailTo("r.gibala@administrator24.pl")
-	if !strings.HasPrefix(toManager.Subject, "[Słowackiego 2 #1]") || !strings.HasPrefix(toManager.ReplyTo, "s.slowackiego2.1.") {
+	if !strings.HasPrefix(toManager.Subject, "[Słowackiego 2 #1]") || toManager.ReplyTo != "sprawy@domofon.mleczki.pl" {
 		t.Fatalf("manager mail: %+v", toManager)
 	}
 	if !strings.Contains(toManager.Body, "Jan Kowalski, właściciel i mieszkaniec lokalu 12") {
@@ -264,7 +266,7 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// a follow-up from Jan is threaded to the manager's reply
-	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Dziękuję, klucz będzie u gospodarza."}}); code != http.StatusOK {
+	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Dziękuję, klucz będzie u gospodarza."}, "delay": {"0"}}); code != http.StatusOK {
 		t.Fatalf("follow-up: %d", code)
 	}
 	follow := e.lastMailTo("r.gibala@administrator24.pl")
@@ -286,6 +288,110 @@ func TestFullFlow(t *testing.T) {
 	}
 	if _, body := admin.get("/slowackiego2/admin"); !strings.Contains(body, "Serwis w środę.") {
 		t.Fatal("unmatched mail not in the admin panel")
+	}
+}
+
+func TestScheduledMessage(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if _, err := e.st.CreateTenant(ctx, store.Tenant{Slug: "slowackiego2", Name: "Słowackiego 2", ManagerEmails: "r.gibala@administrator24.pl", SendDelayHours: 24}); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.makeAdmin("slowackiego2", "admin@example.com")
+	jan := e.registerAndVerify("slowackiego2", "jan@example.com", "Jan", "Kowalski", "12")
+	e.approve(admin, "slowackiego2", "jan@example.com")
+	marta := e.registerAndVerify("slowackiego2", "marta@example.com", "Marta", "Lis", "15")
+	e.approve(admin, "slowackiego2", "marta@example.com")
+	piotr := e.registerAndVerify("slowackiego2", "piotr@example.com", "Piotr", "Sowa", "27")
+	e.approve(admin, "slowackiego2", "piotr@example.com")
+	managerMails := func() int {
+		n := 0
+		for _, m := range e.outbox() {
+			if m.To == "r.gibala@administrator24.pl" {
+				n++
+			}
+		}
+		return n
+	}
+
+	// Piotr turns off notices about scheduled messages
+	if code, _ := piotr.post("/slowackiego2/ustawienia", url.Values{"notify_sent": {"1"}, "email_reply": {"1"}}); code != http.StatusOK {
+		t.Fatalf("settings: %d", code)
+	}
+
+	// no delay field: the community default (24 h) applies
+	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Stojaki rowerowe przed klatką A"}, "category": {"inne"}, "visibility": {"all"}, "body": {"Proszę o montaż sześciu stojaków."}})
+	if code != http.StatusOK || !strings.Contains(body, "Zaplanowana · wyjdzie jutro") {
+		t.Fatalf("schedule: %d", code)
+	}
+	if managerMails() != 0 {
+		t.Fatal("scheduled message went out at once")
+	}
+	notices := func(b *browser) string { _, body := b.get("/slowackiego2/powiadomienia"); return body }
+	if !strings.Contains(notices(marta), "Możesz ją poprzeć albo zgłosić sprzeciw") {
+		t.Fatal("Marta not told about the scheduled message")
+	}
+	if strings.Contains(notices(piotr), "Możesz ją poprzeć") {
+		t.Fatal("Piotr told although he turned it off")
+	}
+
+	issue, _ := e.st.IssueByNumber(ctx, 1, 1)
+	entries, _ := e.st.Entries(ctx, 1, issue.ID, 0)
+	msg := entries[0]
+	react := func(b *browser, form url.Values) {
+		t.Helper()
+		if code, _ := b.post(fmt.Sprintf("/slowackiego2/sprawy/1/wiadomosci/%d/reakcja", msg.ID), form); code != http.StatusOK {
+			t.Fatalf("react: %d", code)
+		}
+	}
+	react(marta, url.Values{"kind": {"support"}})
+	react(piotr, url.Values{"kind": {"object"}, "reason": {"Najpierw zebranie wspólnoty."}})
+	if !strings.Contains(notices(jan), "Piotr S. (lok. 27) zgłasza sprzeciw") {
+		t.Fatal("author not told about the objection")
+	}
+	_, body = jan.get("/slowackiego2/sprawy/1")
+	if !strings.Contains(body, "Popiera 2 lokale · sprzeciw: 1 lokal") || !strings.Contains(body, "Najpierw zebranie wspólnoty.") {
+		t.Fatal("reactions not shown")
+	}
+	// only the author or an admin may send now
+	if code, _ := marta.post(fmt.Sprintf("/slowackiego2/sprawy/1/wiadomosci/%d/wyslij", msg.ID), url.Values{}); code != http.StatusForbidden {
+		t.Fatalf("neighbour sent the message: %d", code)
+	}
+
+	// a day later the dispatcher sends it, counting the supporters
+	e.st.Now = func() time.Time { return time.Now().UTC().Add(25 * time.Hour) }
+	e.srv.DispatchDue(ctx)
+	if managerMails() != 1 {
+		t.Fatalf("manager mails: %d", managerMails())
+	}
+	m := e.lastMailTo("r.gibala@administrator24.pl")
+	if !strings.Contains(m.Body, "Sprawę popiera 2 lokale") || strings.Contains(m.Body, "sprzeciw") {
+		t.Fatalf("manager mail body: %s", m.Body)
+	}
+	if !strings.Contains(notices(marta), "Wysłano do zarządcy wiadomość w sprawie #1") {
+		t.Fatal("follower not told the message was sent")
+	}
+	e.srv.DispatchDue(ctx)
+	if managerMails() != 1 {
+		t.Fatal("message sent twice")
+	}
+
+	// reactions are closed once sent; a withdrawn follow-up never goes out
+	if code, body := marta.post(fmt.Sprintf("/slowackiego2/sprawy/1/wiadomosci/%d/reakcja", msg.ID), url.Values{"kind": {"object"}}); code != http.StatusOK || !strings.Contains(body, "już wysłana") {
+		t.Fatalf("react after send: %d", code)
+	}
+	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Czy jest decyzja?"}, "delay": {"2"}}); code != http.StatusOK {
+		t.Fatalf("follow-up: %d", code)
+	}
+	entries, _ = e.st.Entries(ctx, 1, issue.ID, 0)
+	follow := entries[len(entries)-1]
+	if code, _ := jan.post(fmt.Sprintf("/slowackiego2/sprawy/1/wiadomosci/%d/wycofaj", follow.ID), url.Values{}); code != http.StatusOK {
+		t.Fatalf("withdraw: %d", code)
+	}
+	e.st.Now = func() time.Time { return time.Now().UTC().Add(30 * time.Hour) }
+	e.srv.DispatchDue(ctx)
+	if managerMails() != 1 {
+		t.Fatal("withdrawn message was sent")
 	}
 }
 

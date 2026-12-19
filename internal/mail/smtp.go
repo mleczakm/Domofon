@@ -58,12 +58,12 @@ func Compose(from string, m store.OutMail, now time.Time) []byte {
 	return b.Bytes()
 }
 
-// Messages to the manager are written by a person; everything else is automatic.
+// Messages to the manager are written by a person; notifications (Message-ID <n.…>) are automatic.
 func autoSubmitted(m store.OutMail) string {
-	if strings.HasPrefix(m.ReplyTo, "s.") {
-		return ""
+	if strings.HasPrefix(m.MessageID, "<n.") {
+		return "auto-generated"
 	}
-	return "auto-generated"
+	return ""
 }
 
 // Send delivers one message.

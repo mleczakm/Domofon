@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/mleczakm/domofon/internal/auth"
 	"github.com/mleczakm/domofon/internal/config"
@@ -52,7 +53,8 @@ func devSeed(ctx context.Context, cfg config.Config, st *store.Store) error {
 		}
 		return u, nil
 	}
-	if _, err := mk("admin@example.com", "Anna", "Wiśniewska", "4", "owner", "approved", true); err != nil {
+	anna, err := mk("admin@example.com", "Anna", "Wiśniewska", "4", "owner", "approved", true)
+	if err != nil {
 		return err
 	}
 	jan, err := mk("jan@example.com", "Jan", "Kowalski", "12", "both", "approved", false)
@@ -69,9 +71,14 @@ func devSeed(ctx context.Context, cfg config.Config, st *store.Store) error {
 	if _, err := mk("tomasz@example.com", "Tomasz", "Zieliński", "58", "owner", "pending", false); err != nil {
 		return err
 	}
-	roof, _, err := st.CreateIssue(ctx, t.ID, jan, "Cieknący dach nad klatką B", "usterka", "all",
-		"Po ostatnich opadach przez sufit na 4. piętrze klatki B kapie woda, przy oknie na półpiętrze. Plama się powiększa, tynk zaczyna odpadać.\n\nProszę o przegląd dachu i informację, kiedy będzie możliwy.")
+	now := st.Now()
+	roof, first, err := st.CreateIssue(ctx, t.ID, jan, "Cieknący dach nad klatką B", "usterka", "all",
+		"Po ostatnich opadach przez sufit na 4. piętrze klatki B kapie woda, przy oknie na półpiętrze. Plama się powiększa, tynk zaczyna odpadać.\n\nProszę o przegląd dachu i informację, kiedy będzie możliwy.", now)
 	if err != nil {
+		return err
+	}
+	if _, err := st.SendMessage(ctx, t.ID, roof.ID, first.ID, store.OutMail{To: "zarzadca@example.com", FromName: "Domofon (dev-seed)",
+		Subject: "[Słowackiego 2 #1] Cieknący dach nad klatką B", Body: first.Body, MessageID: "<dev-seed-1@domofon.test>"}); err != nil {
 		return err
 	}
 	if err := st.SetSupport(ctx, roof.ID, piotr.ID, true); err != nil {
@@ -83,12 +90,25 @@ func devSeed(ctx context.Context, cfg config.Config, st *store.Store) error {
 	if _, err := st.AddEntry(ctx, t.ID, roof.ID, "manager_reply", 0, "Robert Gibała (zarządca)", "Dzień dobry, dekarz będzie na miejscu w poniedziałek 22.12 między 9 a 12. Prosimy o udostępnienie wyjścia na dach przez klatkę B; klucz będzie u gospodarza budynku."); err != nil {
 		return err
 	}
+	// due now: the server sends them (to the log, without SMTP) right after start
 	if _, _, err := st.CreateIssue(ctx, t.ID, piotr, "Nie domyka się brama garażowa", "bezpieczenstwo", "all",
-		"Brama zatrzymuje się w połowie i wraca. Od dwóch nocy garaż stoi otwarty."); err != nil {
+		"Brama zatrzymuje się w połowie i wraca. Od dwóch nocy garaż stoi otwarty.", now); err != nil {
 		return err
 	}
 	if _, _, err := st.CreateIssue(ctx, t.ID, jan, "Rozliczenie wody za II półrocze", "rozliczenia", "private",
-		"Proszę o udostępnienie odczytów podzielników i wyjaśnienie różnicy między licznikiem głównym a sumą lokali."); err != nil {
+		"Proszę o udostępnienie odczytów podzielników i wyjaśnienie różnicy między licznikiem głównym a sumą lokali.", now); err != nil {
+		return err
+	}
+	// scheduled: neighbours can still support or object
+	bikes, msg, err := st.CreateIssue(ctx, t.ID, jan, "Stojaki rowerowe przed klatką A", "inne", "all",
+		"Proszę o rozważenie montażu 6 stojaków rowerowych przy wejściu do klatki A. Rowery stoją teraz na klatce schodowej i utrudniają przejście.", now.Add(20*time.Hour))
+	if err != nil {
+		return err
+	}
+	if err := st.SetReaction(ctx, t.ID, bikes.ID, msg.ID, piotr.ID, "support", ""); err != nil {
+		return err
+	}
+	if err := st.SetReaction(ctx, t.ID, bikes.ID, msg.ID, anna.ID, "object", "Wolałabym najpierw zapytać na zebraniu wspólnoty o miejsce – przy klatce A jest wąsko."); err != nil {
 		return err
 	}
 	fmt.Printf("seeded /%s; accounts admin@, jan@, piotr@, ewa@ (pending) @example.com, password in cmd/domofon/devseed.go\n", t.Slug)

@@ -38,6 +38,8 @@ type Server struct {
 	Hub      *Hub
 	WakeMail chan struct{}
 
+	wakeDispatch chan struct{}
+
 	tpl       *templates
 	limiter   *limiter
 	lastMail  atomic.Int64
@@ -51,15 +53,17 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) (*Server, error) 
 		return nil, err
 	}
 	s := &Server{
-		Cfg:       cfg,
-		Store:     st,
-		Addr:      mail.Addressing{Domain: cfg.MailDomain, Secret: cfg.Secret},
-		Log:       log,
-		Hub:       NewHub(),
-		WakeMail:  make(chan struct{}, 1),
-		tpl:       tpl,
-		limiter:   newLimiter(),
-		startedAt: time.Now(),
+		Cfg:      cfg,
+		Store:    st,
+		Addr:     mail.Addressing{Domain: cfg.MailDomain, Secret: cfg.Secret},
+		Log:      log,
+		Hub:      NewHub(),
+		WakeMail: make(chan struct{}, 1),
+
+		wakeDispatch: make(chan struct{}, 1),
+		tpl:          tpl,
+		limiter:      newLimiter(),
+		startedAt:    time.Now(),
 	}
 	s.Receiver = &mail.Receiver{Store: st, Addr: s.Addr, DKIM: mail.VerifyDKIM, Log: log, OnInbound: s.onInbound}
 	return s, nil
@@ -127,6 +131,9 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/sprawy/{n}/obserwuj", s.toggleFollow)
 			r.Post("/sprawy/{n}/popieram", s.toggleSupport)
 			r.Post("/sprawy/{n}/status", s.setStatus)
+			r.Post("/sprawy/{n}/wiadomosci/{id}/reakcja", s.react)
+			r.Post("/sprawy/{n}/wiadomosci/{id}/wyslij", s.sendNow)
+			r.Post("/sprawy/{n}/wiadomosci/{id}/wycofaj", s.withdraw)
 			r.Get("/ustawienia", s.settings)
 			r.Post("/ustawienia", s.saveSettings)
 			r.Get("/powiadomienia", s.notifications)
@@ -184,7 +191,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	status := http.StatusOK
-	body := map[string]any{"status": "ok", "uptime_s": int(time.Since(s.startedAt).Seconds())}
+	body := map[string]any{"status": "ok", "version": s.Cfg.Version, "uptime_s": int(time.Since(s.startedAt).Seconds())}
 	if err := s.Store.Ping(ctx); err != nil {
 		status = http.StatusServiceUnavailable
 		body["status"], body["db"] = "error", err.Error()

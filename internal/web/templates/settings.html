@@ -8,11 +8,23 @@
 <label class="check"><input type="checkbox" name="follow_new" value="1"{{if .Member.FollowNew}} checked{{end}}><span><b>Każda nowa sprawa w budynku</b><br><span class="muted">Obserwujesz ją od chwili założenia i dostajesz odpowiedzi zarządcy.</span></span></label>
 </section>
 <section class="card stack">
+<h2 style="font-size:18px">Wiadomości do zarządcy</h2>
+<p class="muted">Wiadomość do zarządcy może czekać na wysłanie, żeby sąsiedzi zdążyli ją poprzeć albo zgłosić sprzeciw.</p>
+<fieldset class="stack" style="border:0;padding:0;margin:0;gap:10px"><legend class="legend" style="margin-bottom:8px">Zaplanowana wiadomość (dowolna sprawa w budynku)</legend>
+<label class="check"><input type="checkbox" name="notify_scheduled" value="1"{{if .Member.NotifyScheduled}} checked{{end}}><span>Na stronie (dzwonek i powiadomienie na żywo)</span></label>
+<label class="check"><input type="checkbox" name="email_scheduled" value="1"{{if .Member.EmailScheduled}} checked{{end}}><span>E-mailem</span></label>
+</fieldset>
+<fieldset class="stack" style="border:0;padding:0;margin:0;gap:10px"><legend class="legend" style="margin-bottom:8px">Wysłanie wiadomości do zarządcy (obserwowane sprawy)</legend>
+<label class="check"><input type="checkbox" name="notify_sent" value="1"{{if .Member.NotifySent}} checked{{end}}><span>Na stronie (dzwonek i powiadomienie na żywo)</span></label>
+<label class="check"><input type="checkbox" name="email_sent" value="1"{{if .Member.EmailSent}} checked{{end}}><span>E-mailem</span></label>
+</fieldset>
+</section>
+<section class="card stack">
 <h2 style="font-size:18px">E-mail</h2>
-<p class="muted">Powiadomienia na stronie (dzwonek u góry, na żywo) dostajesz zawsze. Tu wybierasz, o czym napisać też e-mailem.</p>
+<p class="muted">O tych zdarzeniach powiadomienie na stronie (dzwonek u góry, na żywo) dostajesz zawsze. Tu wybierasz, o czym napisać też e-mailem.</p>
 <label class="check"><input type="checkbox" name="email_reply" value="1"{{if .Member.EmailReply}} checked{{end}}><span>Odpowiedź zarządcy w obserwowanej sprawie</span></label>
 <label class="check"><input type="checkbox" name="email_new" value="1"{{if .Member.EmailNew}} checked{{end}}><span>Nowa sprawa (gdy obserwujesz każdą nową sprawę)</span></label>
-<label class="check"><input type="checkbox" name="email_comment" value="1"{{if .Member.EmailComment}} checked{{end}}><span>Komentarz sąsiada lub nowa wiadomość autora do zarządcy</span></label>
+<label class="check"><input type="checkbox" name="email_comment" value="1"{{if .Member.EmailComment}} checked{{end}}><span>Komentarz sąsiada albo sprzeciw wobec Twojej wiadomości</span></label>
 <label class="check"><input type="checkbox" name="email_status" value="1"{{if .Member.EmailStatus}} checked{{end}}><span>Zamknięcie lub ponowne otwarcie sprawy</span></label>
 </section>
 <div><button class="btn primary big" type="submit">Zapisz</button></div>

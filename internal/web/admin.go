@@ -150,7 +150,7 @@ func (s *Server) resolveMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issue, _ = s.Store.IssueByID(ctx, t.ID, issue.ID)
-	s.notify(ctx, event{Kind: "manager_reply", Tenant: t, Issue: issue, Entry: entry})
+	s.notify(ctx, event{Kind: "manager_reply", Tenant: t, Issue: issue, Entry: entry}, nil)
 	s.setFlash(w, fmt.Sprintf("E-mail dopisany do sprawy #%d.", issue.Number))
 	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 }
@@ -174,7 +174,10 @@ func (s *Server) saveTenantSettings(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = t.Name
 	}
-	if err := s.Store.UpdateTenantMail(ctx, t.ID, name, address, managers, domains); err != nil {
+	upd := *t
+	upd.Name, upd.Address, upd.ManagerEmails, upd.AllowedSenderDomains = name, address, managers, domains
+	upd.SendDelayHours = formDelay(r, t.SendDelayHours)
+	if err := s.Store.UpdateTenantSettings(ctx, upd); err != nil {
 		s.fail(w, r, err)
 		return
 	}

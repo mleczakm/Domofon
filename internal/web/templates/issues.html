@@ -6,7 +6,7 @@
 <div class="tabs">
 <nav class="tabs" aria-label="Widok listy">
 {{$d := .Data}}{{$slug := .Tenant.Slug}}
-{{range .Data.Tabs}}<a class="tab" href="/{{$slug}}/?widok={{.Key}}"{{if eq $d.Tab .Key}} aria-current="page"{{end}}>{{.Label}}{{if eq .Key "following"}} · {{$d.Counts.following}}{{else if eq .Key "mine"}} · {{$d.Counts.mine}}{{else if eq .Key "waiting"}} · {{$d.Counts.waiting}}{{else if eq .Key "all"}} · {{$d.Counts.all}}{{end}}</a>{{end}}
+{{range .Data.Tabs}}<a class="tab" href="/{{$slug}}/?widok={{.Key}}"{{if eq $d.Tab .Key}} aria-current="page"{{end}}>{{.Label}}{{if eq .Key "following"}} · {{$d.Counts.following}}{{else if eq .Key "scheduled"}} · {{$d.Counts.scheduled}}{{else if eq .Key "mine"}} · {{$d.Counts.mine}}{{else if eq .Key "waiting"}} · {{$d.Counts.waiting}}{{else if eq .Key "all"}} · {{$d.Counts.all}}{{end}}</a>{{end}}
 </nav>
 <form class="search" method="get" action="/{{.Tenant.Slug}}/" role="search">
 <input type="hidden" name="widok" value="{{.Data.Tab}}">
@@ -17,6 +17,6 @@
 <div class="newbar" hidden><a class="btn primary" href="">Są nowe zmiany – odśwież listę</a></div>
 {{$csrf := .CSRF}}{{$back := printf "/%s/?widok=%s" .Tenant.Slug .Data.Tab}}
 {{range .Data.Issues}}{{template "issuecard" card . $slug $csrf $back}}{{else}}
-<div class="card empty">{{if .Data.Query}}Nic nie znaleziono.{{else if eq .Data.Tab "following"}}Nie obserwujesz jeszcze żadnej sprawy. Kliknij dzwoneczek przy sprawie, żeby dostawać powiadomienia.{{else}}Tu pojawią się sprawy zgłoszone do zarządcy.{{end}}</div>
+<div class="card empty">{{if .Data.Query}}Nic nie znaleziono.{{else if eq .Data.Tab "scheduled"}}Żadna wiadomość nie czeka na wysłanie.{{else if eq .Data.Tab "following"}}Nie obserwujesz jeszcze żadnej sprawy. Kliknij dzwoneczek przy sprawie, żeby dostawać powiadomienia.{{else}}Tu pojawią się sprawy zgłoszone do zarządcy.{{end}}</div>
 {{end}}
 {{end}}

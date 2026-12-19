@@ -14,6 +14,7 @@ type Tenant struct {
 	Address              string
 	ManagerEmails        string
 	AllowedSenderDomains string
+	SendDelayHours       int
 }
 
 // Managers returns the manager addresses; the first one is the To: address.
@@ -40,18 +41,25 @@ func (t Tenant) AcceptsSender(addr string) bool {
 	return false
 }
 
-const tenantCols = `id, slug, name, address, manager_emails, allowed_sender_domains`
+const tenantCols = `id, slug, name, address, manager_emails, allowed_sender_domains, send_delay_hours`
+
+func tenantDest(t *Tenant) []any {
+	return []any{&t.ID, &t.Slug, &t.Name, &t.Address, &t.ManagerEmails, &t.AllowedSenderDomains, &t.SendDelayHours}
+}
 
 func scanTenant(row interface{ Scan(...any) error }) (Tenant, error) {
 	var t Tenant
-	err := row.Scan(&t.ID, &t.Slug, &t.Name, &t.Address, &t.ManagerEmails, &t.AllowedSenderDomains)
+	err := row.Scan(tenantDest(&t)...)
 	return t, notFound(err)
 }
 
 // CreateTenant adds a community.
 func (s *Store) CreateTenant(ctx context.Context, t Tenant) (Tenant, error) {
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO tenants (slug, name, address, manager_emails, allowed_sender_domains, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		t.Slug, t.Name, t.Address, t.ManagerEmails, t.AllowedSenderDomains, s.ts())
+	if t.SendDelayHours <= 0 {
+		t.SendDelayHours = 24
+	}
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO tenants (slug, name, address, manager_emails, allowed_sender_domains, send_delay_hours, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		t.Slug, t.Name, t.Address, t.ManagerEmails, t.AllowedSenderDomains, t.SendDelayHours, s.ts())
 	if err != nil {
 		return t, err
 	}
@@ -87,10 +95,10 @@ func (s *Store) Tenants(ctx context.Context) ([]Tenant, error) {
 	return out, rows.Err()
 }
 
-// UpdateTenantMail changes where issues go and whose replies are accepted.
-func (s *Store) UpdateTenantMail(ctx context.Context, tenantID int64, name, address, managers, domains string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE tenants SET name = ?, address = ?, manager_emails = ?, allowed_sender_domains = ? WHERE id = ?`,
-		name, address, managers, domains, tenantID)
+// UpdateTenantSettings changes the name, where issues go, whose replies are accepted and the default send delay.
+func (s *Store) UpdateTenantSettings(ctx context.Context, t Tenant) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE tenants SET name = ?, address = ?, manager_emails = ?, allowed_sender_domains = ?, send_delay_hours = ? WHERE id = ?`,
+		t.Name, t.Address, t.ManagerEmails, t.AllowedSenderDomains, t.SendDelayHours, t.ID)
 	return err
 }
 

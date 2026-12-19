@@ -7,27 +7,17 @@ import (
 
 var addr = Addressing{Domain: "domofon.mleczki.pl", Secret: []byte("test-secret-test-secret-test-secret")}
 
-func TestReplyAddressRoundTrip(t *testing.T) {
-	a := addr.ReplyAddress("slowackiego2", 123)
-	ref, ok := addr.ParseReplyAddress(strings.ToUpper(a))
-	if !ok || ref.Slug != "slowackiego2" || ref.Number != 123 {
-		t.Fatalf("got %+v %v for %s", ref, ok, a)
-	}
-	// a forged number with the token of another issue must fail
-	forged := strings.Replace(a, ".123.", ".124.", 1)
-	if _, ok := addr.ParseReplyAddress(forged); ok {
-		t.Fatal("forged address accepted")
-	}
-	if _, ok := addr.ParseReplyAddress(strings.Replace(a, "domofon.mleczki.pl", "evil.example", 1)); ok {
-		t.Fatal("foreign domain accepted")
-	}
-}
-
 func TestMessageIDRoundTrip(t *testing.T) {
 	id := addr.MessageID("slowackiego2", 7, 45)
 	ref, ok := addr.ParseMessageID(id)
 	if !ok || ref.Number != 7 {
 		t.Fatalf("got %+v %v for %s", ref, ok, id)
+	}
+	if _, ok := addr.ParseMessageID(strings.Replace(id, ".7.", ".8.", 1)); ok {
+		t.Fatal("ID with another issue number accepted")
+	}
+	if _, ok := addr.ParseMessageID(strings.Replace(id, "domofon.mleczki.pl", "evil.example", 1)); ok {
+		t.Fatal("foreign domain accepted")
 	}
 	other := Addressing{Domain: addr.Domain, Secret: []byte("another-secret-another-secret-xx")}
 	if _, ok := other.ParseMessageID(id); ok {

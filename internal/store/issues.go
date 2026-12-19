@@ -59,11 +59,14 @@ type Issue struct {
 	Supporting   bool
 	LastReply    string
 	WaitingSince time.Time
+	NextSendAt   time.Time // earliest scheduled message to the manager, zero if none
 }
 
 // StatusLabel is the Polish label of the status.
 func (i Issue) StatusLabel() string {
 	switch i.Status {
+	case "scheduled":
+		return "Zaplanowana"
 	case "waiting":
 		return "Czeka na odpowiedź"
 	case "answered":
@@ -82,19 +85,46 @@ type Entry struct {
 	AuthorID    int64
 	AuthorLabel string
 	Body        string
+	State       string // done; for messages to the manager: scheduled, sent, cancelled
+	SendAt      time.Time
+	SentAt      time.Time
 	CreatedAt   time.Time
+
+	// filled by Entries for messages to the manager
+	Support    int // flats supporting (the author's flat included)
+	Object     int
+	Mine       string // the viewer's reaction: support, object or ""
+	Objections []Objection
+}
+
+// Objection is a neighbour's objection to a scheduled message.
+type Objection struct {
+	Label  string
+	Reason string
+}
+
+const entryCols = `id, issue_id, kind, author_id, author_label, body, state, send_at, sent_at, created_at`
+
+func scanEntry(row interface{ Scan(...any) error }) (Entry, error) {
+	var e Entry
+	var author sql.NullInt64
+	var sendAt, sentAt sql.NullString
+	var created string
+	err := row.Scan(&e.ID, &e.IssueID, &e.Kind, &author, &e.AuthorLabel, &e.Body, &e.State, &sendAt, &sentAt, &created)
+	e.AuthorID, e.SendAt, e.SentAt, e.CreatedAt = author.Int64, nullTime(sendAt), nullTime(sentAt), ParseTime(created)
+	return e, notFound(err)
 }
 
 // IssueFilter narrows the issue list.
 type IssueFilter struct {
-	Tab    string // all, following, mine, waiting, closed
+	Tab    string // all, scheduled, following, mine, waiting, closed
 	Query  string
 	Viewer int64
 	Admin  bool
 }
 
-// CreateIssue adds an issue with its first entry, follows it for the author and returns it.
-func (s *Store) CreateIssue(ctx context.Context, tenantID int64, author User, title, category, visibility, body string) (Issue, Entry, error) {
+// CreateIssue adds an issue whose first message to the manager goes out at sendAt; the author follows and supports it.
+func (s *Store) CreateIssue(ctx context.Context, tenantID int64, author User, title, category, visibility, body string, sendAt time.Time) (Issue, Entry, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Issue{}, Entry{}, err
@@ -105,14 +135,14 @@ func (s *Store) CreateIssue(ctx context.Context, tenantID int64, author User, ti
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE tenant_id = ?`, tenantID).Scan(&number); err != nil {
 		return Issue{}, Entry{}, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO issues (tenant_id, number, author_id, title, category, visibility, status, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+	res, err := tx.ExecContext(ctx, `INSERT INTO issues (tenant_id, number, author_id, title, category, visibility, status, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)`,
 		tenantID, number, author.ID, title, category, visibility, now, now)
 	if err != nil {
 		return Issue{}, Entry{}, err
 	}
 	issueID, _ := res.LastInsertId()
-	res, err = tx.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, created_at) VALUES (?, ?, 'to_manager', ?, ?, ?, ?)`,
-		tenantID, issueID, author.ID, author.ShortName(), body, now)
+	res, err = tx.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, send_at, created_at) VALUES (?, ?, 'to_manager', ?, ?, ?, 'scheduled', ?, ?)`,
+		tenantID, issueID, author.ID, author.ShortName(), body, Format(sendAt), now)
 	if err != nil {
 		return Issue{}, Entry{}, err
 	}
@@ -141,17 +171,21 @@ const issueSelect = `SELECT i.id, i.tenant_id, i.number, i.author_id, i.title, i
 	EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.issue_id = i.id AND sb.user_id = ? AND sb.active = 1),
 	EXISTS (SELECT 1 FROM supporters sp WHERE sp.issue_id = i.id AND sp.user_id = ?),
 	COALESCE((SELECT e.body FROM entries e WHERE e.issue_id = i.id AND e.kind = 'manager_reply' ORDER BY e.id DESC LIMIT 1), ''),
-	COALESCE((SELECT e.created_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' ORDER BY e.id DESC LIMIT 1), i.created_at)
+	COALESCE((SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' ORDER BY e.id DESC LIMIT 1), i.created_at),
+	COALESCE((SELECT MIN(e.send_at) FROM entries e WHERE e.issue_id = i.id AND e.state = 'scheduled'), '')
 	FROM issues i JOIN users u ON u.id = i.author_id
 	LEFT JOIN memberships m ON m.user_id = i.author_id AND m.tenant_id = i.tenant_id`
 
 func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	var i Issue
-	var created, last, waiting string
+	var created, last, waiting, next string
 	err := row.Scan(&i.ID, &i.TenantID, &i.Number, &i.AuthorID, &i.Title, &i.Category, &i.Visibility, &i.Status, &created, &last,
 		&i.Author.ID, &i.Author.Email, &i.Author.FirstName, &i.Author.LastName, &i.AuthorUnit, &i.AuthorRole,
-		&i.Supporters, &i.Entries, &i.Following, &i.Supporting, &i.LastReply, &waiting)
+		&i.Supporters, &i.Entries, &i.Following, &i.Supporting, &i.LastReply, &waiting, &next)
 	i.CreatedAt, i.LastActivityAt, i.WaitingSince = ParseTime(created), ParseTime(last), ParseTime(waiting)
+	if next != "" {
+		i.NextSendAt = ParseTime(next)
+	}
 	return i, notFound(err)
 }
 
@@ -185,6 +219,8 @@ func (s *Store) Issues(ctx context.Context, tenantID int64, f IssueFilter) ([]Is
 	case "mine":
 		q += ` AND i.author_id = ?`
 		args = append(args, f.Viewer)
+	case "scheduled":
+		q += ` AND EXISTS (SELECT 1 FROM entries e WHERE e.issue_id = i.id AND e.state = 'scheduled')`
 	case "waiting":
 		q += ` AND i.status = 'waiting'`
 	case "closed":
@@ -216,49 +252,61 @@ func (s *Store) Issues(ctx context.Context, tenantID int64, f IssueFilter) ([]Is
 
 // IssueCounts returns the number of issues per list tab for the viewer.
 func (s *Store) IssueCounts(ctx context.Context, tenantID, viewer int64, admin bool) (map[string]int, error) {
-	var all, following, mine, waiting int
+	var all, scheduled, following, mine, waiting int
 	err := s.DB.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(i.status != 'closed'), 0),
+		COALESCE(SUM(EXISTS (SELECT 1 FROM entries e WHERE e.issue_id = i.id AND e.state = 'scheduled')), 0),
 		COALESCE(SUM(EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.issue_id = i.id AND sb.user_id = ? AND sb.active = 1)), 0),
 		COALESCE(SUM(i.author_id = ?), 0),
 		COALESCE(SUM(i.status = 'waiting'), 0)
-		FROM issues i WHERE i.tenant_id = ?`+visible, viewer, viewer, tenantID, viewer, admin).Scan(&all, &following, &mine, &waiting)
-	return map[string]int{"all": all, "following": following, "mine": mine, "waiting": waiting}, err
+		FROM issues i WHERE i.tenant_id = ?`+visible, viewer, viewer, tenantID, viewer, admin).Scan(&all, &scheduled, &following, &mine, &waiting)
+	return map[string]int{"all": all, "scheduled": scheduled, "following": following, "mine": mine, "waiting": waiting}, err
 }
 
 func (s *Store) entry(ctx context.Context, id int64) (Entry, error) {
-	var e Entry
-	var author sql.NullInt64
-	var created string
-	err := s.DB.QueryRowContext(ctx, `SELECT id, issue_id, kind, author_id, author_label, body, created_at FROM entries WHERE id = ?`, id).
-		Scan(&e.ID, &e.IssueID, &e.Kind, &author, &e.AuthorLabel, &e.Body, &created)
-	e.AuthorID, e.CreatedAt = author.Int64, ParseTime(created)
-	return e, notFound(err)
+	return scanEntry(s.DB.QueryRowContext(ctx, `SELECT `+entryCols+` FROM entries WHERE id = ?`, id))
 }
 
-// Entries returns the timeline of an issue.
-func (s *Store) Entries(ctx context.Context, tenantID, issueID int64) ([]Entry, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, issue_id, kind, author_id, author_label, body, created_at FROM entries WHERE tenant_id = ? AND issue_id = ? ORDER BY id`, tenantID, issueID)
+// EntryOf returns an entry of an issue.
+func (s *Store) EntryOf(ctx context.Context, tenantID, issueID, entryID int64) (Entry, error) {
+	return scanEntry(s.DB.QueryRowContext(ctx, `SELECT `+entryCols+` FROM entries WHERE id = ? AND issue_id = ? AND tenant_id = ?`, entryID, issueID, tenantID))
+}
+
+// Entries returns the timeline of an issue with reactions to messages, as seen by viewer.
+func (s *Store) Entries(ctx context.Context, tenantID, issueID, viewer int64) ([]Entry, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+entryCols+` FROM entries WHERE tenant_id = ? AND issue_id = ? ORDER BY id`, tenantID, issueID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Entry
 	for rows.Next() {
-		var e Entry
-		var author sql.NullInt64
-		var created string
-		if err := rows.Scan(&e.ID, &e.IssueID, &e.Kind, &author, &e.AuthorLabel, &e.Body, &created); err != nil {
+		e, err := scanEntry(rows)
+		if err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
-		e.AuthorID, e.CreatedAt = author.Int64, ParseTime(created)
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].Kind == "to_manager" {
+			if err := s.fillReactions(ctx, tenantID, &out[i], viewer); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
-// AddEntry appends to an issue's timeline and moves its status when the entry implies it.
+// AddEntry appends a comment, status note or manager reply to an issue's timeline.
+// A manager reply marks the issue answered. Messages to the manager use ScheduleMessage.
 func (s *Store) AddEntry(ctx context.Context, tenantID, issueID int64, kind string, authorID int64, label, body string) (Entry, error) {
+	if kind == "to_manager" {
+		return s.ScheduleMessage(ctx, tenantID, issueID, authorID, label, body, s.Now())
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Entry{}, err
@@ -275,15 +323,8 @@ func (s *Store) AddEntry(ctx context.Context, tenantID, issueID int64, kind stri
 		return Entry{}, err
 	}
 	id, _ := res.LastInsertId()
-	status := ""
-	switch kind {
-	case "to_manager":
-		status = "waiting"
-	case "manager_reply":
-		status = "answered"
-	}
-	if status != "" {
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET status = ?, last_activity_at = ? WHERE id = ? AND tenant_id = ?`, status, now, issueID, tenantID)
+	if kind == "manager_reply" {
+		_, err = tx.ExecContext(ctx, `UPDATE issues SET status = 'answered', last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID)
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE issues SET last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID)
 	}
@@ -340,7 +381,7 @@ type Follower struct {
 
 // Followers lists approved members following an issue.
 func (s *Store) Followers(ctx context.Context, tenantID, issueID int64) ([]Follower, error) {
-	return s.followers(ctx, `SELECT u.id, u.email, u.first_name, u.last_name, u.password_hash, u.email_verified_at, u.is_superadmin, `+prefixed("m.", membershipCols)+`
+	return s.followers(ctx, `SELECT `+prefixed("u.", userCols)+`, `+prefixed("m.", membershipCols)+`
 		FROM subscriptions sb JOIN users u ON u.id = sb.user_id
 		JOIN memberships m ON m.user_id = u.id AND m.tenant_id = ?
 		WHERE sb.issue_id = ? AND sb.active = 1 AND m.status = 'approved'`, tenantID, issueID)
@@ -348,8 +389,14 @@ func (s *Store) Followers(ctx context.Context, tenantID, issueID int64) ([]Follo
 
 // NewIssueFollowers lists approved members who follow every new issue.
 func (s *Store) NewIssueFollowers(ctx context.Context, tenantID int64) ([]Follower, error) {
-	return s.followers(ctx, `SELECT u.id, u.email, u.first_name, u.last_name, u.password_hash, u.email_verified_at, u.is_superadmin, `+prefixed("m.", membershipCols)+`
+	return s.followers(ctx, `SELECT `+prefixed("u.", userCols)+`, `+prefixed("m.", membershipCols)+`
 		FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.status = 'approved' AND m.follow_new = 1`, tenantID)
+}
+
+// ApprovedMembers lists members of a community to tell about scheduled messages (every approved member; preferences are checked by the caller).
+func (s *Store) ApprovedMembers(ctx context.Context, tenantID int64) ([]Follower, error) {
+	return s.followers(ctx, `SELECT `+prefixed("u.", userCols)+`, `+prefixed("m.", membershipCols)+`
+		FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.status = 'approved'`, tenantID)
 }
 
 func (s *Store) followers(ctx context.Context, q string, args ...any) ([]Follower, error) {
@@ -361,16 +408,12 @@ func (s *Store) followers(ctx context.Context, q string, args ...any) ([]Followe
 	var out []Follower
 	for rows.Next() {
 		var f Follower
-		var verified sql.NullString
-		var created string
-		m := &f.Membership
-		if err := rows.Scan(&f.User.ID, &f.User.Email, &f.User.FirstName, &f.User.LastName, &f.User.PasswordHash, &verified, &f.User.IsSuperadmin,
-			&m.ID, &m.TenantID, &m.UserID, &m.Unit, &m.Role, &m.Status, &m.IsAdmin, &m.RejectReason,
-			&m.FollowNew, &m.EmailReply, &m.EmailNew, &m.EmailComment, &m.EmailStatus, &created); err != nil {
+		ux, mx := newUserScan(&f.User), newMemberScan(&f.Membership)
+		if err := rows.Scan(append(ux.dest(), mx.dest()...)...); err != nil {
 			return nil, err
 		}
-		f.User.EmailVerifiedAt = nullTime(verified)
-		m.CreatedAt = ParseTime(created)
+		ux.done()
+		mx.done()
 		out = append(out, f)
 	}
 	return out, rows.Err()

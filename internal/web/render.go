@@ -42,6 +42,8 @@ func humanTime(t time.Time) string {
 		return "dziś, " + hm
 	case y1 == y2 && m1 == m2 && d1 == d2-1:
 		return "wczoraj, " + hm
+	case t.After(now) && t.YearDay() == now.YearDay()+1 && y1 == y2:
+		return "jutro, " + hm
 	case y1 == y2:
 		return fmt.Sprintf("%d %s, %s", d1, months[m1-1], hm)
 	}
@@ -109,7 +111,9 @@ var funcs = template.FuncMap{
 		}
 		return strings.ToUpper(out)
 	},
-	"year": func() int { return time.Now().Year() },
+	"year":     func() int { return time.Now().Year() },
+	"sendTime": sendTime,
+	"delays":   func() []delay { return delays },
 	"card": func(i store.Issue, slug, csrf, back string) map[string]any {
 		return map[string]any{"Issue": i, "Slug": slug, "CSRF": csrf, "Back": back}
 	},

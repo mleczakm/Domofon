@@ -9,6 +9,8 @@ CREATE TABLE tenants (
     manager_emails         TEXT    NOT NULL DEFAULT '',
     -- comma separated domains whose replies are accepted besides manager_emails
     allowed_sender_domains TEXT    NOT NULL DEFAULT '',
+    -- default delay before a message goes to the manager, so neighbours can support or object
+    send_delay_hours       INTEGER NOT NULL DEFAULT 24,
     created_at             TEXT    NOT NULL
 );
 
@@ -46,6 +48,11 @@ CREATE TABLE memberships (
     email_new      INTEGER NOT NULL DEFAULT 0,
     email_comment  INTEGER NOT NULL DEFAULT 0,
     email_status   INTEGER NOT NULL DEFAULT 0,
+    -- messages to the manager: scheduled (anyone can support/object) and sent
+    notify_scheduled INTEGER NOT NULL DEFAULT 1,
+    email_scheduled  INTEGER NOT NULL DEFAULT 0,
+    notify_sent      INTEGER NOT NULL DEFAULT 1,
+    email_sent       INTEGER NOT NULL DEFAULT 0,
     created_at     TEXT    NOT NULL,
     UNIQUE (tenant_id, user_id)
 );
@@ -76,7 +83,7 @@ CREATE TABLE issues (
     title            TEXT    NOT NULL,
     category         TEXT    NOT NULL,
     visibility       TEXT    NOT NULL DEFAULT 'all' CHECK (visibility IN ('all', 'private')),
-    status           TEXT    NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'answered', 'closed')),
+    status           TEXT    NOT NULL DEFAULT 'waiting' CHECK (status IN ('scheduled', 'waiting', 'answered', 'closed')),
     created_at       TEXT    NOT NULL,
     last_activity_at TEXT    NOT NULL,
     UNIQUE (tenant_id, number)
@@ -90,9 +97,24 @@ CREATE TABLE entries (
     author_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
     author_label TEXT    NOT NULL DEFAULT '',
     body         TEXT    NOT NULL,
+    -- messages to the manager wait until send_at; other entries are 'done'
+    state        TEXT    NOT NULL DEFAULT 'done' CHECK (state IN ('done', 'scheduled', 'sent', 'cancelled')),
+    send_at      TEXT,
+    sent_at      TEXT,
     created_at   TEXT    NOT NULL
 );
 CREATE INDEX entries_issue ON entries (issue_id, id);
+CREATE INDEX entries_due ON entries (state, send_at);
+
+-- neighbours support or object to a scheduled message before it is sent
+CREATE TABLE reactions (
+    entry_id   INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    kind       TEXT    NOT NULL CHECK (kind IN ('support', 'object')),
+    reason     TEXT    NOT NULL DEFAULT '',
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (entry_id, user_id)
+);
 
 CREATE TABLE supporters (
     issue_id   INTEGER NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
