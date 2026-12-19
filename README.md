@@ -17,23 +17,27 @@ Server-Sent Events (bez bibliotek JS). Jeden statyczny plik binarny z wbudowanym
 mieszkaniec ──► Domofon ──SMTP (mikr.us Outsider)──► zarządca
                    ▲                                    │ odpowiada „Odpowiedz”
                    │ webhook (HMAC)                     ▼
-         Cloudflare Email Worker ◄── Cloudflare Email Routing (catch-all *@domofon.mleczki.pl)
+         Cloudflare Email Worker ◄── Cloudflare Email Routing (reguła sprawy@domofon.mleczki.pl)
 ```
 
 - **Konta**: jedno konto na e-mail, członkostwo osobno w każdej wspólnocie (lokal, rola: właściciel /
   mieszkaniec / oba). Rejestracja → potwierdzenie e-maila (link 24 h) → akceptacja administratora wspólnoty.
 - **Sprawy**: tytuł, kategoria, treść, widoczność (wszyscy mieszkańcy albo tylko autor i zarządca).
   Autor pisze do zarządcy; sąsiedzi komentują i klikają „Mnie też dotyczy” (liczba lokali trafia do maili).
+- **Opóźniona wysyłka**: każda wiadomość do zarządcy wychodzi w wybranym terminie (od razu, za 2, 12,
+  24 lub 48 h; domyślny czas ustawia admin wspólnoty). Do tego czasu mieszkańcy dostają powiadomienie
+  i mogą ją poprzeć (lokal doliczany do „Sprawę popiera N lokali”) albo zgłosić sprzeciw z powodem
+  (widzą go autor i sąsiedzi, zarządca nie). Autor albo admin może wysłać wcześniej lub wycofać.
 - **Wątek mailowy**: list do zarządcy ma `Message-ID` `<slug.nr.mID.token@domofon.mleczki.pl>`,
-  `Reply-To` `s.slug.nr.token@domofon.mleczki.pl` i temat `[Nazwa wspólnoty #nr] …`. Token to HMAC
-  (`APP_SECRET`), więc adresu nie da się zgadnąć. Odpowiedź jest dopasowywana po adresie, potem po
-  `In-Reply-To`/`References`, na końcu po temacie.
+  `Reply-To` `sprawy@domofon.mleczki.pl` i temat `[Nazwa wspólnoty #nr] …`. Token to HMAC
+  (`APP_SECRET`), więc identyfikatora nie da się podrobić. Odpowiedź jest dopasowywana po
+  `In-Reply-To`/`References`, a gdy klient pocztowy je zgubi, po numerze w temacie.
 - **Kto może odpowiadać**: tylko adresy zarządcy danej wspólnoty i domeny z listy, z poprawnym podpisem
   DKIM domeny nadawcy (sprawdzanym w aplikacji). Reszta trafia do „Nieprzypisanych” w panelu admina
   albo jest pomijana. Cytowana historia i podpis są ucinane.
 - **Powiadomienia**: dzwoneczek przy każdej sprawie; autor, komentujący i popierający obserwują
-  automatycznie; opcja „obserwuj każdą nową sprawę”. Na stronie zawsze (licznik i komunikat na żywo),
-  e-mailem według ustawień.
+  automatycznie; opcja „obserwuj każdą nową sprawę”. Na stronie (licznik i komunikat na żywo) i e-mailem
+  według ustawień; zaplanowane i wysłane wiadomości do zarządcy mają osobne przełączniki.
 - **Poczta wychodząca** idzie przez kolejkę `outbox` w SQLite (ponowienia z odstępem, dzienny limit
   `MAIL_DAILY_LIMIT`), więc restart nie gubi wiadomości.
 
@@ -61,7 +65,8 @@ Bez `SMTP_HOST` e-maile są tylko wypisywane w logu.
 | `MAIL_FROM` / `MAIL_FROM_NAME` | `sprawy@MAIL_DOMAIN` / `Domofon` | nadawca |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TLS` | –, `465`, `MAIL_FROM`, –, `implicit` | mikr.us Outsider: `outsider.mikr.us`, 465, TLS od początku (`starttls`/`none` dla innych, np. Mailpit) |
 | `MAIL_DAILY_LIMIT` | `300` | limit wysyłek na dobę |
-| `EMAIL_WEBHOOK_SECRET` | – | min. 32 znaki, ten sam co `WEBHOOK_SECRET` Workera |
+| `EMAIL_WEBHOOK_SECRET` | – | min. 32 znaki, ten sam co `WEBHOOK_SECRET` Workera (Ansible ustawia oba) |
+| `APP_VERSION` | `dev` | wersja zwracana przez `/healthz` (ustawia wdrożenie) |
 | `CONTACT_FORM_ENDPOINT` | formularz Formspree | adres formularza na stronie głównej |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | – | Cloudflare Turnstile przy rejestracji (opcjonalnie) |
 
@@ -76,31 +81,43 @@ domofon backup /data/kopia.db                                 # spójna kopia ba
 
 W kontenerze: `docker exec domofon domofon tenant-create …`.
 
-## Poczta: mikr.us Outsider + Cloudflare
+## Wdrożenie (CI + Ansible)
 
-1. **Outsider (tylko wysyłka)**: konto `sprawy@domofon.mleczki.pl` dla domeny `domofon.mleczki.pl`;
-   hasło do `SMTP_PASSWORD`. Rekordy SPF/DKIM, które poda Outsider, dodaj w Cloudflare.
-2. **Cloudflare DNS** dla `domofon.mleczki.pl` (MX domeny `mleczki.pl` w Zoho zostają bez zmian):
-   - `A`/`AAAA` (proxy) na serwer mikr.us,
-   - `MX` i `TXT` Email Routing (dodaje je włączenie Email Routing dla subdomeny),
-   - `TXT` SPF łączący Cloudflare (odbiór) i Outsidera (wysyłka), DKIM Outsidera,
-   - `_dmarc.domofon` `v=DMARC1; p=quarantine; rua=…`.
-3. **Email Routing**: adres docelowy zapasowy (zweryfikowany), reguła **catch-all → Worker `domofon-email`**.
-4. **Worker** (`cloudflare/email-worker`): `npx wrangler secret put WEBHOOK_SECRET`,
-   `npx wrangler secret put FALLBACK_ADDRESS`, `npx wrangler deploy`. Albo automatycznie z
-   `.github/workflows/email-worker.yml` (sekrety `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
-   zmienna repo `DEPLOY_EMAIL_WORKER=true`). Gdy aplikacja nie przyjmie listu, Worker przekazuje go na
-   `FALLBACK_ADDRESS`, więc nic nie ginie.
-5. Przed startem: krótki list do zarządcy z prośbą o dodanie `sprawy@domofon.mleczki.pl` do zaufanych nadawców.
+Po zielonym CI na `main` workflow `.github/workflows/deploy.yml` buduje obraz
+`ghcr.io/mleczakm/domofon:<RRRRMMDDGGMM>` i uruchamia `ansible/deploy.yml`, który przy każdym wdrożeniu
+doprowadza wszystko do stanu z repozytorium:
 
-## Wdrożenie
+1. **mikr.us**: kontener `domofon` (wolumen `domofon-data`, port `[IPv6]:8086`), czeka na `/healthz` z nową wersją.
+2. **Cytrus**: `domofon.mleczki.pl` → port 8086 (API `api.mikr.us/domain`).
+3. **Cloudflare DNS**: `A` na Cytrus przez proxy, DMARC, DKIM Outsidera (gdy uzupełnisz
+   `dkim_selector`/`dkim_value` w `ansible/group_vars/all.yml`), SPF łączący Cloudflare i Outsidera.
+4. **Email Worker** `domofon-email`: kod z `cloudflare/email-worker`, adres webhooka i sekrety
+   `WEBHOOK_SECRET` (= `EMAIL_WEBHOOK_SECRET` aplikacji) oraz `FALLBACK_ADDRESS` w jednym uploadzie.
+5. **Email Routing**: włączony tylko dla subdomeny (MX `mleczki.pl` w Zoho bez zmian) i jedna reguła
+   `sprawy@domofon.mleczki.pl` → Worker. Bez reguły catch-all, więc inne subdomeny (np. radzymin) są nietknięte.
+6. Sprawdzenie przez Cytrus i publiczny adres, że odpowiada nowa wersja; potem release na GitHubie.
 
-- Obraz: tag `v*` → `ghcr.io/mleczakm/domofon:<tag>` (`.github/workflows/release.yml`).
-- Kontener: wolumen `/data`, port 8080, zdrowie: `GET /healthz` (baza, ostatnia wysyłka i odbiór).
-- Backup: cel baktime w `mleczakm/backup` (pliki: spójna kopia SQLite z `/data`).
+Wdrożenie włącza zmienna repozytorium `DEPLOY_PRODUCTION=true`. Sekrety (repozytorium lub środowisko `production`):
+
+| Sekret | Skąd |
+|---|---|
+| `SSH_PRIVATE_KEY`, `MIKRUS_SSH_HOST`, `MIKRUS_SSH_PORT`, `MIKRUS_IPV6` | jak w radzymin |
+| `CYTRUS_API_TOKEN` | klucz API mikr.us |
+| `CLOUDFLARE_API_TOKEN` | Zone: DNS Edit, Email Routing Rules Edit, Zone Settings Edit; Account: Workers Scripts Edit, Email Routing Addresses Read |
+| `APP_SECRET`, `EMAIL_WEBHOOK_SECRET` | losowe, min. 32 znaki |
+| `SMTP_PASSWORD` | hasło konta `sprawy@domofon.mleczki.pl` w Outsiderze |
+| `EMAIL_FALLBACK_ADDRESS` | zweryfikowany adres docelowy Email Routing na listy, których aplikacja nie przyjmie |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | opcjonalnie |
+
+Ręcznie zostaje tylko: konto `sprawy@domofon.mleczki.pl` w Outsiderze (hasło do `SMTP_PASSWORD`, rekord
+DKIM do `group_vars/all.yml`) i krótki list do zarządcy z prośbą o dodanie tego adresu do zaufanych.
+
+Lokalnie: `cd ansible && ansible-galaxy collection install -r requirements.yml && ansible-lint deploy.yml`.
+
+- Backup: cel baktime w `mleczakm/backup` (pliki: spójna kopia SQLite z wolumenu `domofon-data`).
 - Status: wpis w `.upptimerc.yml` w `mleczakm/infrastructure-status` na `https://domofon.mleczki.pl/healthz`.
 
 ## Do zrobienia
 
-- Ansible/routing w `infrastructure-mikrus`, cel backupu, wpis statusu.
+- Cel backupu w `mleczakm/backup`, wpis statusu w `mleczakm/infrastructure-status`.
 - Web push (PWA), skrót dzienny e-maili, załączniki (zdjęcia) w sprawach i w odpowiedziach zarządcy.
