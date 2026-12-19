@@ -1,22 +1,44 @@
 {{define "content"}}
-<h1>Twoje wspólnoty</h1>
+<div class="row"><h1>Twoje konto</h1><a class="btn" href="/konto/haslo" style="margin-left:auto">Zmień hasło</a></div>
+<p class="muted">{{.User.FullName}} · {{.User.Email}}{{if .User.IsSuperadmin}} · <span class="pill brand">superadministrator</span>{{end}}</p>
+<h2>Twoje wspólnoty</h2>
 {{if .Data.Rows}}
 <div class="stack">
 {{range .Data.Rows}}
 <a class="card row" href="/{{.Tenant.Slug}}/" style="text-decoration:none;color:inherit">
-<div class="stack" style="gap:4px;flex:1"><b>{{.Tenant.Name}}</b><span class="muted">lokal {{.Membership.Unit}} · {{roleLabel .Membership.Role}}</span></div>
+<div class="stack" style="gap:4px;flex:1"><b>{{.Tenant.Name}}</b><span class="muted">lokal {{.Membership.Unit}} · {{roleLabel .Membership.Role}}{{if .Membership.IsAdmin}} · administrator{{end}}</span></div>
 {{if eq .Membership.Status "approved"}}<span class="pill closed">Aktywne</span>{{else if eq .Membership.Status "pending"}}<span class="pill waiting">Czeka na akceptację</span>{{else if eq .Membership.Status "rejected"}}<span class="pill">Odrzucone</span>{{else}}<span class="pill">Zablokowane</span>{{end}}
 </a>
 {{end}}
 </div>
-{{else}}
+{{else if not .User.IsSuperadmin}}
 <p class="card">Nie należysz jeszcze do żadnej wspólnoty. Wejdź na adres swojej wspólnoty, np. domofon.mleczki.pl/nazwa-ulicy, i dołącz do niej.</p>
+{{else}}
+<p class="muted">Nie jesteś członkiem żadnej wspólnoty; jako superadministrator masz dostęp do panelu każdej z nich.</p>
 {{end}}
+
+{{if .User.IsSuperadmin}}
+<h2>Wszystkie wspólnoty</h2>
 {{if .Data.All}}
-<h2>Wszystkie wspólnoty (superadmin)</h2>
-<div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:30%">Wspólnota</th><th scope="col" style="width:25%">Adres</th><th scope="col" style="width:45%">Zarządca</th></tr></thead><tbody>
-{{range .Data.All}}<tr><th scope="row"><a href="/{{.Slug}}/">{{.Name}}</a></th><td>{{.Address}}</td><td>{{.ManagerEmails}}</td></tr>{{end}}
+<div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:28%">Wspólnota</th><th scope="col" style="width:24%">Adres</th><th scope="col" style="width:32%">Zarządca</th><th scope="col" style="width:16%">Panel</th></tr></thead><tbody>
+{{range .Data.All}}<tr><th scope="row"><a href="/{{.Slug}}/">{{.Name}}</a><br><span class="muted">/{{.Slug}}</span></th><td>{{.Address}}</td><td>{{.ManagerEmails}}</td><td><a href="/{{.Slug}}/admin">Panel admina</a></td></tr>{{end}}
 </tbody></table></div>
-<p class="muted">Nową wspólnotę zakładasz komendą <code>domofon tenant-create</code> na serwerze.</p>
+{{else}}<p class="card muted">Nie ma jeszcze żadnej wspólnoty. Załóż pierwszą poniżej.</p>{{end}}
+
+{{$f := .Data.Form}}
+<form method="post" action="/konto/wspolnoty" class="card stack" style="max-width:760px" novalidate>{{template "csrf" .CSRF}}
+<h2 style="font-size:20px">Nowa wspólnota</h2>
+<div class="row" style="align-items:flex-start">
+<div class="field" style="flex:1 1 220px"><label for="t-name">Nazwa</label><input id="t-name" name="name" required maxlength="80" value="{{$f.Name}}" placeholder="Słowackiego 2"><span class="hint">W temacie maili do zarządcy: [Słowackiego 2 #12].</span>{{with $f.Errors.name}}<span class="error">{{.}}</span>{{end}}</div>
+<div class="field" style="flex:1 1 220px"><label for="t-slug">Adres strony</label><input id="t-slug" name="slug" required maxlength="40" value="{{$f.Slug}}" placeholder="slowackiego2"><span class="hint">{{.BaseURL}}/<b>slowackiego2</b></span>{{with $f.Errors.slug}}<span class="error">{{.}}</span>{{end}}</div>
+</div>
+<div class="field"><label for="t-address">Adres budynku (opcjonalnie)</label><input id="t-address" name="address" maxlength="200" value="{{$f.Address}}" placeholder="ul. Słowackiego 2, Radzymin"></div>
+<div class="row" style="align-items:flex-start">
+<div class="field" style="flex:1 1 260px"><label for="t-manager">E-mail zarządcy</label><input id="t-manager" name="manager" type="email" required value="{{$f.Manager}}" placeholder="biuro@zarzadca.pl"><span class="hint">Tu idą sprawy; więcej adresów dodasz w panelu wspólnoty.</span>{{with $f.Errors.manager}}<span class="error">{{.}}</span>{{end}}</div>
+<div class="field" style="flex:1 1 220px"><label for="t-domain">Domena zarządcy (opcjonalnie)</label><input id="t-domain" name="domain" value="{{$f.Domain}}" placeholder="zarzadca.pl"><span class="hint">Przyjmujemy odpowiedzi od wszystkich adresów tej domeny.</span>{{with $f.Errors.domain}}<span class="error">{{.}}</span>{{end}}</div>
+</div>
+<div><button class="btn primary big" type="submit">Załóż wspólnotę</button></div>
+<p class="hint">Potem w panelu wspólnoty uzupełnij listę lokali i przekaż adres mieszkańcom. Gdy pierwsza osoba się zarejestruje, zaakceptuj ją i nadaj uprawnienia administratora.</p>
+</form>
 {{end}}
 {{end}}

@@ -65,6 +65,9 @@ func (s *Server) decideMember(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	var status, reason string
 	switch r.PostFormValue("decision") {
+	case "make_admin", "revoke_admin":
+		s.setAdmin(w, r, id, r.PostFormValue("decision") == "make_admin")
+		return
 	case "approve":
 		status = "approved"
 	case "reject":
@@ -107,6 +110,42 @@ func (s *Server) decideMember(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.setFlash(w, "Konto zablokowane.")
 	}
+	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+}
+
+// setAdmin grants or takes away administration of the community.
+func (s *Server) setAdmin(w http.ResponseWriter, r *http.Request, membershipID int64, on bool) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	target, err := s.Store.MembershipByID(ctx, t.ID, membershipID)
+	if err != nil || !target.Approved() {
+		s.notFound(w, r)
+		return
+	}
+	if !on && target.UserID == u.ID {
+		s.setFlash(w, "Nie możesz odebrać uprawnień samemu sobie; poproś innego administratora.")
+		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+		return
+	}
+	if err := s.Store.SetMemberAdmin(ctx, t.ID, target.UserID, on); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	member, err := s.Store.UserByID(ctx, target.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if on {
+		body := fmt.Sprintf("Dzień dobry %s,\n\nmasz teraz uprawnienia administratora Domofonu wspólnoty %s: akceptujesz nowych mieszkańców, "+
+			"przypisujesz maile zarządcy do spraw i zmieniasz ustawienia wspólnoty.\n\nPanel: %s/%s/admin\n",
+			member.FirstName, t.Name, s.Cfg.BaseURL, t.Slug)
+		_ = s.enqueueSystem(ctx, t.ID, member.Email, "Jesteś administratorem – Domofon "+t.Name, body)
+		s.setFlash(w, member.FullName()+" administruje teraz wspólnotą.")
+	} else {
+		s.setFlash(w, member.FullName()+" nie jest już administratorem.")
+	}
+	s.Log.Info("community admin changed", "tenant", t.Slug, "user", member.ID, "admin", on, "by", u.ID)
 	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 }
 

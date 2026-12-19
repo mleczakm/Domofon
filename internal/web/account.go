@@ -105,15 +105,25 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if len(ms) == 1 && !u.IsSuperadmin {
+	if len(ms) == 1 && !u.IsSuperadmin && r.URL.Query().Get("lista") == "" {
 		http.Redirect(w, r, "/"+ts[0].Slug+"/", http.StatusSeeOther)
+		return
+	}
+	s.renderAccount(w, r, http.StatusOK, tenantForm{})
+}
+
+func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status int, form tenantForm) {
+	u := userFrom(r.Context())
+	ms, ts, err := s.Store.MembershipsOfUser(r.Context(), u.ID)
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	rows := make([]accountRow, len(ms))
 	for i := range ms {
 		rows[i] = accountRow{ms[i], ts[i]}
 	}
-	data := map[string]any{"Rows": rows}
+	data := map[string]any{"Rows": rows, "Form": form}
 	if u.IsSuperadmin {
 		all, err := s.Store.Tenants(r.Context())
 		if err != nil {
@@ -122,7 +132,7 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 		}
 		data["All"] = all
 	}
-	s.page(w, r, "account.html", "Twoje wspólnoty", data)
+	s.render(w, r, status, "account.html", s.view(w, r, "Twoje konto", data))
 }
 
 type registerData struct {

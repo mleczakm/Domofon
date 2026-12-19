@@ -249,6 +249,11 @@ func (s *Store) DecideMembership(ctx context.Context, tenantID, membershipID, de
 	return scanMembership(s.DB.QueryRowContext(ctx, `SELECT `+membershipCols+` FROM memberships WHERE id = ?`, membershipID))
 }
 
+// MembershipByID returns a membership of a community.
+func (s *Store) MembershipByID(ctx context.Context, tenantID, id int64) (Membership, error) {
+	return scanMembership(s.DB.QueryRowContext(ctx, `SELECT `+membershipCols+` FROM memberships WHERE id = ? AND tenant_id = ?`, id, tenantID))
+}
+
 // SetMemberAdmin makes a member an administrator of the community (and approves them).
 func (s *Store) SetMemberAdmin(ctx context.Context, tenantID, userID int64, on bool) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE memberships SET is_admin = ?, status = CASE WHEN ? THEN 'approved' ELSE status END WHERE tenant_id = ? AND user_id = ?`, on, on, tenantID, userID)

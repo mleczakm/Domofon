@@ -42,7 +42,10 @@
 {{if .Data.Approved}}
 <div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:34%">Osoba</th><th scope="col" style="width:14%">Lokal</th><th scope="col" style="width:26%">Rola</th><th scope="col" style="width:26%">Dostęp</th></tr></thead><tbody>
 {{range .Data.Approved}}<tr><th scope="row">{{.User.FullName}}{{if .IsAdmin}} <span class="pill brand">admin</span>{{end}}<br><span class="muted">{{.User.Email}}</span></th><td>{{.Unit}}</td><td>{{roleLabel .Role}}</td>
-<td>{{if not .IsAdmin}}<form method="post" action="/{{$slug}}/admin/czlonkowie/{{.ID}}">{{template "csrf" $csrf}}<button class="btn danger" name="decision" value="block" type="submit">Zablokuj</button></form>{{else}}<span class="muted">administrator</span>{{end}}</td></tr>{{end}}
+<td><form method="post" action="/{{$slug}}/admin/czlonkowie/{{.ID}}" class="row" style="gap:8px">{{template "csrf" $csrf}}
+{{if .IsAdmin}}<button class="btn" name="decision" value="revoke_admin" type="submit">Odbierz admina</button>
+{{else}}<button class="btn" name="decision" value="make_admin" type="submit">Nadaj admina</button><button class="btn danger" name="decision" value="block" type="submit">Zablokuj</button>{{end}}
+</form></td></tr>{{end}}
 </tbody></table></div>
 {{end}}
 </section>

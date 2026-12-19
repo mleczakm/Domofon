@@ -32,6 +32,10 @@ type Config struct {
 	TurnstileSiteKey    string
 	TurnstileSecret     string
 
+	// SuperadminEmail (and its owner's name) gets an account managing every community at start.
+	SuperadminEmail string
+	SuperadminName  string
+
 	// Version is reported by /healthz so a deploy can check that the new release serves traffic.
 	Version string
 
@@ -52,6 +56,8 @@ func Load() (Config, error) {
 		TurnstileSecret:     os.Getenv("TURNSTILE_SECRET_KEY"),
 		ShutdownTimeout:     15 * time.Second,
 		Version:             env("APP_VERSION", "dev"),
+		SuperadminEmail:     os.Getenv("SUPERADMIN_EMAIL"),
+		SuperadminName:      os.Getenv("SUPERADMIN_NAME"),
 	}
 	base, err := url.Parse(strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"))
 	if err != nil || base.Host == "" {

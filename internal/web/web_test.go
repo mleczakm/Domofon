@@ -394,6 +394,101 @@ func TestScheduledMessage(t *testing.T) {
 	}
 }
 
+func TestSuperadminFlow(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	countTo := func(to string) int {
+		n := 0
+		for _, m := range e.outbox() {
+			if m.To == to {
+				n++
+			}
+		}
+		return n
+	}
+
+	// first start creates the account and mails a link; later starts do nothing
+	if err := e.srv.EnsureSuperadmin(ctx, "boss@example.com", "Michał Mleczko"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.EnsureSuperadmin(ctx, "boss@example.com", "Michał Mleczko"); err != nil {
+		t.Fatal(err)
+	}
+	if countTo("boss@example.com") != 1 {
+		t.Fatalf("setup mails: %d", countTo("boss@example.com"))
+	}
+	link := regexp.MustCompile(`http://domofon\.test(/haslo/[A-Za-z0-9_-]+)`).FindStringSubmatch(e.lastMailTo("boss@example.com").Body)
+	if link == nil {
+		t.Fatal("no setup link")
+	}
+	boss := e.browser()
+	if code, body := boss.post(link[1], url.Values{"password": {"haslo-superadmina-123"}}); code != http.StatusOK || !strings.Contains(body, "Nowa wspólnota") {
+		t.Fatalf("set password: %d", code)
+	}
+
+	// community from the form
+	if code, body := boss.post("/konto/wspolnoty", url.Values{"slug": {"admin"}, "name": {"X"}, "manager": {"nie-mail"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Podaj adres e-mail zarządcy") {
+		t.Fatalf("invalid community accepted: %d", code)
+	}
+	code, body := boss.post("/konto/wspolnoty", url.Values{"slug": {"slowackiego2"}, "name": {"Słowackiego 2"}, "manager": {"r.gibala@administrator24.pl"}, "domain": {"@administrator24.pl"}})
+	if code != http.StatusOK || !strings.Contains(body, "Panel administratora") || !strings.Contains(body, "działa pod adresem") {
+		t.Fatalf("create community: %d", code)
+	}
+	tenant, err := e.st.TenantBySlug(ctx, "slowackiego2")
+	if err != nil || tenant.AllowedSenderDomains != "administrator24.pl" || tenant.SendDelay != "now" {
+		t.Fatalf("tenant: %+v %v", tenant, err)
+	}
+	if code, _ := boss.post("/konto/wspolnoty", url.Values{"slug": {"slowackiego2"}, "name": {"Inna"}, "manager": {"a@b.pl"}}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("duplicate slug accepted: %d", code)
+	}
+
+	// the first resident: approved by the superadmin, then made an admin
+	jan := e.registerAndVerify("slowackiego2", "jan@example.com", "Jan", "Kowalski", "12")
+	if !strings.Contains(e.lastMailTo("boss@example.com").Subject, "Nowe konto do akceptacji") {
+		t.Fatal("superadmin not told about the first resident")
+	}
+	if code, _ := jan.post("/konto/wspolnoty", url.Values{"slug": {"x2"}, "name": {"X2"}, "manager": {"a@b.pl"}}); code != http.StatusForbidden {
+		t.Fatalf("resident created a community: %d", code)
+	}
+	e.approve(boss, "slowackiego2", "jan@example.com")
+	ju, _ := e.st.UserByEmail(ctx, "jan@example.com")
+	m, _ := e.st.Membership(ctx, tenant.ID, ju.ID)
+	adminURL := fmt.Sprintf("/slowackiego2/admin/czlonkowie/%d", m.ID)
+	if code, body := boss.post(adminURL, url.Values{"decision": {"make_admin"}}); code != http.StatusOK || !strings.Contains(body, "administruje teraz") {
+		t.Fatalf("make admin: %d", code)
+	}
+	if !strings.Contains(e.lastMailTo("jan@example.com").Subject, "Jesteś administratorem") {
+		t.Fatal("new admin not told")
+	}
+	if code, _ := jan.get("/slowackiego2/admin"); code != http.StatusOK {
+		t.Fatalf("new admin cannot open the panel: %d", code)
+	}
+	if _, body := jan.post(adminURL, url.Values{"decision": {"revoke_admin"}}); !strings.Contains(body, "samemu sobie") {
+		t.Fatal("admin revoked themself")
+	}
+	if code, _ := boss.post(adminURL, url.Values{"decision": {"revoke_admin"}}); code != http.StatusOK {
+		t.Fatalf("revoke: %d", code)
+	}
+	if code, _ := jan.get("/slowackiego2/admin"); code != http.StatusForbidden {
+		t.Fatalf("revoked admin still in the panel: %d", code)
+	}
+
+	// password change
+	if code, body := jan.post("/konto/haslo", url.Values{"current": {"zle-haslo"}, "password": {"nowe-dlugie-haslo"}, "password2": {"nowe-dlugie-haslo"}}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Obecne hasło jest nieprawidłowe") {
+		t.Fatalf("wrong current password accepted: %d", code)
+	}
+	if code, body := jan.post("/konto/haslo", url.Values{"current": {"bardzo-dlugie-haslo"}, "password": {"nowe-dlugie-haslo"}, "password2": {"nowe-dlugie-haslo"}}); code != http.StatusOK || !strings.Contains(body, "Hasło zmienione") {
+		t.Fatalf("change password: %d", code)
+	}
+	if code, _ := jan.get("/slowackiego2/"); code != http.StatusOK {
+		t.Fatal("logged out after changing the password")
+	}
+	again := e.browser()
+	if code, _ := again.post("/logowanie", url.Values{"email": {"jan@example.com"}, "password": {"nowe-dlugie-haslo"}}); code != http.StatusOK {
+		t.Fatalf("login with the new password: %d", code)
+	}
+}
+
 func TestWebhookRejectsBadSignature(t *testing.T) {
 	e := newEnv(t)
 	req, _ := http.NewRequest(http.MethodPost, e.ts.URL+"/hooks/email", strings.NewReader("From: a@b.c\r\n\r\nx"))

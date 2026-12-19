@@ -85,6 +85,9 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.S
 	if err != nil {
 		return err
 	}
+	if err := srv.EnsureSuperadmin(ctx, cfg.SuperadminEmail, cfg.SuperadminName); err != nil {
+		return err
+	}
 	if !cfg.SMTP.Enabled() {
 		log.Warn("SMTP_HOST not set: e-mails are only written to the log")
 	}
