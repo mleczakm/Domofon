@@ -15,8 +15,8 @@ jobs:
     # needs repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) and CLOUDFLARE_ACCOUNT_ID
     if: ${{ vars.DEPLOY_EMAIL_WORKER == 'true' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
       - run: node --test cloudflare/email-worker/index.test.mjs
