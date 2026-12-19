@@ -224,7 +224,7 @@ func TestFullFlow(t *testing.T) {
 	e.approve(admin, "slowackiego2", "marta@example.com")
 
 	// Jan opens an issue: it goes to the manager
-	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Cieknący dach nad klatką B"}, "category": {"usterka"}, "visibility": {"all"}, "body": {"Po opadach kapie woda na 4. piętrze."}, "delay": {"now"}})
+	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Cieknący dach nad klatką B"}, "category": {"usterka"}, "visibility": {"all"}, "body": {"Po opadach kapie woda na 4. piętrze."}})
 	if code != http.StatusOK || !strings.Contains(body, "#1 Cieknący dach") {
 		t.Fatalf("create issue: %d", code)
 	}
@@ -266,7 +266,7 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// a follow-up from Jan is threaded to the manager's reply
-	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Dziękuję, klucz będzie u gospodarza."}, "delay": {"now"}}); code != http.StatusOK {
+	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Dziękuję, klucz będzie u gospodarza."}}); code != http.StatusOK {
 		t.Fatalf("follow-up: %d", code)
 	}
 	follow := e.lastMailTo("r.gibala@administrator24.pl")
@@ -319,8 +319,7 @@ func TestScheduledMessage(t *testing.T) {
 		t.Fatalf("settings: %d", code)
 	}
 
-	// no delay field: the community default (8:00 on the next working day) applies
-	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Stojaki rowerowe przed klatką A"}, "category": {"inne"}, "visibility": {"all"}, "body": {"Proszę o montaż sześciu stojaków."}})
+	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Stojaki rowerowe przed klatką A"}, "category": {"inne"}, "visibility": {"all"}, "body": {"Proszę o montaż sześciu stojaków."}, "delay": {"workday"}})
 	if code != http.StatusOK || !strings.Contains(body, "Zaplanowana · wyjdzie ") || !strings.Contains(body, " o 08:00") {
 		t.Fatalf("schedule: %d", code)
 	}
@@ -380,7 +379,7 @@ func TestScheduledMessage(t *testing.T) {
 	if code, body := marta.post(fmt.Sprintf("/slowackiego2/sprawy/1/wiadomosci/%d/reakcja", msg.ID), url.Values{"kind": {"object"}}); code != http.StatusOK || !strings.Contains(body, "już wysłana") {
 		t.Fatalf("react after send: %d", code)
 	}
-	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Czy jest decyzja?"}, "delay": {"2h"}}); code != http.StatusOK {
+	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Czy jest decyzja?"}, "delay": {"3h"}}); code != http.StatusOK {
 		t.Fatalf("follow-up: %d", code)
 	}
 	entries, _ = e.st.Entries(ctx, 1, issue.ID, 0)

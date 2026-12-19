@@ -24,9 +24,9 @@ mieszkaniec ──► Domofon ──SMTP (mikr.us Outsider)──► zarządca
   mieszkaniec / oba). Rejestracja → potwierdzenie e-maila (link 24 h) → akceptacja administratora wspólnoty.
 - **Sprawy**: tytuł, kategoria, treść, widoczność (wszyscy mieszkańcy albo tylko autor i zarządca).
   Autor pisze do zarządcy; sąsiedzi komentują i klikają „Mnie też dotyczy” (liczba lokali trafia do maili).
-- **Opóźniona wysyłka**: każda wiadomość do zarządcy wychodzi w wybranym terminie: domyślnie o 8:00
-  następnego dnia roboczego (bez weekendów i świąt ustawowych), albo od razu, za 2, 12, 24 lub 48 h;
-  domyślny wybór ustawia admin wspólnoty. Do tego czasu mieszkańcy dostają powiadomienie
+- **Opóźniona wysyłka**: wiadomość do zarządcy wychodzi domyślnie od razu; autor może ją opóźnić o 1, 3,
+  12 lub 24 h albo wysłać o 8:00 następnego dnia roboczego (bez weekendów i świąt ustawowych). Domyślny
+  wybór może zmienić admin wspólnoty. Przy opóźnieniu mieszkańcy dostają powiadomienie
   i mogą ją poprzeć (lokal doliczany do „Sprawę popiera N lokali”) albo zgłosić sprzeciw z powodem
   (widzą go autor i sąsiedzi, zarządca nie). Autor albo admin może wysłać wcześniej lub wycofać.
 - **Wątek mailowy**: list do zarządcy ma `Message-ID` `<slug.nr.mID.token@domofon.mleczki.pl>`,

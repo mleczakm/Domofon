@@ -10,8 +10,8 @@ CREATE TABLE tenants (
     -- comma separated domains whose replies are accepted besides manager_emails
     allowed_sender_domains TEXT    NOT NULL DEFAULT '',
     -- default time a message goes to the manager, so neighbours can support or object:
-    -- 'workday' = 8:00 on the next working day, or 'now', '2h', '12h', '24h', '48h'
-    send_delay             TEXT    NOT NULL DEFAULT 'workday',
+    -- 'now', '1h', '3h', '12h', '24h' or 'workday' (8:00 on the next working day)
+    send_delay             TEXT    NOT NULL DEFAULT 'now',
     created_at             TEXT    NOT NULL
 );
 

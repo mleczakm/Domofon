@@ -54,7 +54,7 @@
 <div class="field"><label for="address">Adres</label><input id="address" name="address" value="{{.Tenant.Address}}"></div>
 <div class="field"><label for="managers">Adres(y) zarządcy</label><input id="managers" name="managers" value="{{.Tenant.ManagerEmails}}"><span class="hint">Pierwszy dostaje sprawy; odpowiedzi przyjmujemy od wszystkich.</span></div>
 <div class="field"><label for="domains">Dozwolone domeny odpowiedzi</label><input id="domains" name="domains" value="{{.Tenant.AllowedSenderDomains}}" placeholder="administrator24.pl"></div>
-<div class="field"><label for="delay">Domyślny czas do wysyłki</label><select id="delay" name="delay">{{$dl := .Tenant.SendDelay}}{{range delays}}<option value="{{.Key}}"{{if eq .Key $dl}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Tyle czasu sąsiedzi mają na poparcie lub sprzeciw, zanim wiadomość pójdzie do zarządcy. Autor może to zmienić.</span></div>
+<div class="field"><label for="delay">Domyślny termin wysyłki</label><select id="delay" name="delay">{{$dl := .Tenant.SendDelay}}{{range delays}}<option value="{{.Key}}"{{if eq .Key $dl}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Wstępny wybór w formularzu. Przy opóźnieniu sąsiedzi mają czas na poparcie lub sprzeciw; autor może zmienić termin.</span></div>
 <div class="field"><label for="units">Lista lokali</label><textarea id="units" name="units" rows="3" placeholder="1, 2, 3, B/4">{{.Data.Units}}</textarea><span class="hint">Pusta lista przyjmuje każdy numer.</span></div>
 <button class="btn primary" type="submit">Zapisz</button>
 </form>

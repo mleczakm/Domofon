@@ -33,12 +33,12 @@ type delay struct {
 const morningHour = 8
 
 var delayChoices = []delay{
-	{"workday", "Rano następnego dnia roboczego", 0},
 	{"now", "Od razu", 0},
-	{"2h", "Za 2 godziny", 2},
+	{"1h", "Za godzinę", 1},
+	{"3h", "Za 3 godziny", 3},
 	{"12h", "Za 12 godzin", 12},
 	{"24h", "Za 24 godziny", 24},
-	{"48h", "Za 48 godzin", 48},
+	{"workday", "Rano następnego dnia roboczego", 0},
 }
 
 // sendAt returns when a message with the given delay goes out.
@@ -58,7 +58,11 @@ func sendAt(key string, now time.Time) time.Time {
 func delays() []delay {
 	out := make([]delay, len(delayChoices))
 	copy(out, delayChoices)
-	out[0].Label += " (" + sendTime(sendAt("workday", time.Now())) + ")"
+	for i := range out {
+		if out[i].Key == "workday" {
+			out[i].Label += " (" + sendTime(sendAt("workday", time.Now())) + ")"
+		}
+	}
 	return out
 }
 

@@ -14,7 +14,7 @@ type Tenant struct {
 	Address              string
 	ManagerEmails        string
 	AllowedSenderDomains string
-	SendDelay            string // workday, now, 2h, 12h, 24h, 48h
+	SendDelay            string // now, 1h, 3h, 12h, 24h, workday
 }
 
 // Managers returns the manager addresses; the first one is the To: address.
@@ -56,7 +56,7 @@ func scanTenant(row interface{ Scan(...any) error }) (Tenant, error) {
 // CreateTenant adds a community.
 func (s *Store) CreateTenant(ctx context.Context, t Tenant) (Tenant, error) {
 	if t.SendDelay == "" {
-		t.SendDelay = "workday"
+		t.SendDelay = "now"
 	}
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO tenants (slug, name, address, manager_emails, allowed_sender_domains, send_delay, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		t.Slug, t.Name, t.Address, t.ManagerEmails, t.AllowedSenderDomains, t.SendDelay, s.ts())
