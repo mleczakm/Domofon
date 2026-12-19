@@ -1,0 +1,111 @@
+name: Production deploy
+
+# After CI passes on main: build the image, then Ansible runs the container on mikr.us and
+# configures Cytrus, Cloudflare DNS, Email Routing and the email Worker (see ansible/).
+# Turned on by the repository variable DEPLOY_PRODUCTION=true once the secrets below exist.
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  deploy:
+    if: >-
+      vars.DEPLOY_PRODUCTION == 'true' && (
+        github.event_name == 'workflow_dispatch' || (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_repository.full_name == github.repository))
+    environment: production
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Date-based version
+        id: version
+        env:
+          TZ: Europe/Warsaw
+        run: |
+          version="$(date +'%Y%m%d%H%M')"
+          if git ls-remote --exit-code origin "refs/tags/$version" >/dev/null 2>&1; then
+            version="${version}-${SHA:0:7}"
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+          build-args: VERSION=${{ steps.version.outputs.value }}
+          tags: |
+            ghcr.io/mleczakm/domofon:${{ steps.version.outputs.value }}
+            ghcr.io/mleczakm/domofon:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SHA }}
+          cache-from: type=registry,ref=ghcr.io/mleczakm/domofon:cache
+          cache-to: type=registry,ref=ghcr.io/mleczakm/domofon:cache,mode=max
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install Ansible
+        run: |
+          pip install ansible==14.4.0
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+
+      - name: Deploy with Ansible
+        working-directory: ansible
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+          MIKRUS_IPV6: ${{ secrets.MIKRUS_IPV6 }}
+          CYTRUS_API_TOKEN: ${{ secrets.CYTRUS_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          APP_SECRET: ${{ secrets.APP_SECRET }}
+          EMAIL_WEBHOOK_SECRET: ${{ secrets.EMAIL_WEBHOOK_SECRET }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FALLBACK_ADDRESS: ${{ secrets.EMAIL_FALLBACK_ADDRESS }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MIKRUS_SSH_HOST: ${{ secrets.MIKRUS_SSH_HOST }}
+          MIKRUS_SSH_PORT: ${{ secrets.MIKRUS_SSH_PORT }}
+        run: |
+          ansible-playbook deploy.yml \
+            -e "ansible_host=$MIKRUS_SSH_HOST" -e "ansible_port=$MIKRUS_SSH_PORT"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "Release $VERSION" --notes "Deployed to https://domofon.mleczki.pl after CI passed."

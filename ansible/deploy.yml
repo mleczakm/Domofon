@@ -1,0 +1,52 @@
+---
+- name: Check deployment inputs
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require every secret
+      ansible.builtin.assert:
+        that:
+          - lookup('env', item) | length > 0
+        fail_msg: "Missing environment variable {{ item }} (GitHub secret of the production environment)"
+        quiet: true
+      loop:
+        - APP_VERSION
+        - MIKRUS_IPV6
+        - CYTRUS_API_TOKEN
+        - CLOUDFLARE_API_TOKEN
+        - APP_SECRET
+        - EMAIL_WEBHOOK_SECRET
+        - SMTP_PASSWORD
+        - EMAIL_FALLBACK_ADDRESS
+        - GITHUB_ACTOR
+        - GHCR_TOKEN
+    - name: Require long application secrets
+      ansible.builtin.assert:
+        that:
+          - app_secret | length >= 32
+          - email_webhook_secret | length >= 32
+        fail_msg: APP_SECRET and EMAIL_WEBHOOK_SECRET must have at least 32 characters
+        quiet: true
+      no_log: true
+
+- name: Run Domofon on mikr.us
+  hosts: mikrus
+  gather_facts: false
+  tasks:
+    - name: Deploy the container
+      ansible.builtin.import_tasks: tasks/app.yml
+
+- name: Configure Cytrus and Cloudflare
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Route the domain in Cytrus
+      ansible.builtin.import_tasks: tasks/cytrus.yml
+    - name: Cloudflare DNS records
+      ansible.builtin.import_tasks: tasks/cloudflare_dns.yml
+    - name: Cloudflare Email Worker
+      ansible.builtin.import_tasks: tasks/email_worker.yml
+    - name: Cloudflare Email Routing
+      ansible.builtin.import_tasks: tasks/email_routing.yml
+    - name: Check the public site
+      ansible.builtin.import_tasks: tasks/verify.yml

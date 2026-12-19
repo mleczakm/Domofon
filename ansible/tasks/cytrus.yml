@@ -1,0 +1,46 @@
+---
+# mikr.us API: POST https://api.mikr.us/domain with srv and key lists the domains,
+# with port and domain added it routes the domain to that port.
+- name: Read domains routed by Cytrus
+  ansible.builtin.uri:
+    url: https://api.mikr.us/domain
+    method: POST
+    body_format: form-urlencoded
+    body:
+      srv: "{{ mikrus_srv }}"
+      key: "{{ cytrus_api_token }}"
+  register: cytrus_domains
+  no_log: true
+
+- name: Route the domain to the application port
+  ansible.builtin.uri:
+    url: https://api.mikr.us/domain
+    method: POST
+    body_format: form-urlencoded
+    body:
+      srv: "{{ mikrus_srv }}"
+      key: "{{ cytrus_api_token }}"
+      port: "{{ domofon_port }}"
+      domain: "{{ domofon_domain }}"
+  when: domofon_domain not in (cytrus_domains.json | map(attribute='name') | list)
+  changed_when: true
+  no_log: true
+
+- name: Read domains routed by Cytrus again
+  ansible.builtin.uri:
+    url: https://api.mikr.us/domain
+    method: POST
+    body_format: form-urlencoded
+    body:
+      srv: "{{ mikrus_srv }}"
+      key: "{{ cytrus_api_token }}"
+  register: cytrus_domains_after
+  no_log: true
+
+- name: Require the domain in Cytrus
+  ansible.builtin.assert:
+    that:
+      - domofon_domain in (cytrus_domains_after.json | map(attribute='name') | list)
+    fail_msg: >-
+      {{ domofon_domain }} is not routed by Cytrus. Add it in the mikr.us panel (Cytrus) on port {{ domofon_port }}
+      and run the deploy again.

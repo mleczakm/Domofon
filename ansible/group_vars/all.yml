@@ -1,0 +1,42 @@
+---
+# Domofon production configuration. Secrets come from the environment of the deploy workflow.
+
+domofon_domain: domofon.mleczki.pl
+domofon_port: 8086                     # host port on the mikr.us IPv6 address, proxied by Cytrus
+domofon_container: domofon
+domofon_volume: domofon-data
+domofon_image_name: ghcr.io/mleczakm/domofon
+app_version: "{{ lookup('env', 'APP_VERSION') | default('latest', true) }}"
+
+# mikr.us
+mikrus_ipv6: "{{ lookup('env', 'MIKRUS_IPV6') }}"
+mikrus_srv: "{{ hostvars['mikrus-server']['ansible_host'] | default('') | regex_replace('\\..*', '') }}"
+cytrus_host: 135.181.95.85             # Cytrus proxy; the A record of the domain points here
+cytrus_api_token: "{{ lookup('env', 'CYTRUS_API_TOKEN') }}"
+
+# Cloudflare (zone mleczki.pl; MX of the apex stays with Zoho, only the subdomain is routed)
+cloudflare_zone: mleczki.pl
+cloudflare_zone_id: a80829b534d06a3ab95f513501ab997d
+cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
+
+# Mail: sending through mikr.us Outsider, receiving through Cloudflare Email Routing + Worker
+mail_from: "sprawy@{{ domofon_domain }}"
+smtp_host: outsider.mikr.us
+smtp_port: 465
+smtp_password: "{{ lookup('env', 'SMTP_PASSWORD') }}"
+email_worker_name: domofon-email
+email_worker_compatibility_date: "2026-12-01"
+email_fallback_address: "{{ lookup('env', 'EMAIL_FALLBACK_ADDRESS') }}"
+email_webhook_secret: "{{ lookup('env', 'EMAIL_WEBHOOK_SECRET') }}"
+# Sending IPs: Outsider; receiving: Cloudflare. Outsider's DKIM key is added below once its panel shows it.
+spf_value: "v=spf1 include:_spf.mx.cloudflare.net a:outsider.mikr.us ~all"
+dkim_selector: ""                      # e.g. "outsider" -> outsider._domainkey.domofon.mleczki.pl
+dkim_value: ""                         # "v=DKIM1; k=rsa; p=..."
+dmarc_value: "v=DMARC1; p=none; adkim=r; aspf=r"
+
+# Application
+app_secret: "{{ lookup('env', 'APP_SECRET') }}"
+turnstile_site_key: "{{ lookup('env', 'TURNSTILE_SITE_KEY') }}"
+turnstile_secret_key: "{{ lookup('env', 'TURNSTILE_SECRET_KEY') }}"
+ghcr_user: "{{ lookup('env', 'GITHUB_ACTOR') }}"
+ghcr_token: "{{ lookup('env', 'GHCR_TOKEN') }}"

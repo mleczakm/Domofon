@@ -1,7 +1,8 @@
-// Domofon Email Worker: Cloudflare Email Routing hands every e-mail sent to
-// *@domofon.mleczki.pl (catch-all) to this Worker, which posts the raw message to
+// Domofon Email Worker: Cloudflare Email Routing hands e-mail sent to
+// sprawy@domofon.mleczki.pl to this Worker, which posts the raw message to
 // the app's webhook, signed with HMAC-SHA256 over "<unix time>.<raw body>".
 // When the app cannot take it, the e-mail is forwarded to FALLBACK_ADDRESS so it is never lost.
+// Deployed with its settings and secrets by ansible/tasks/email_worker.yml.
 
 const encoder = new TextEncoder();
 

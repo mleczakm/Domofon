@@ -1,0 +1,52 @@
+---
+- name: Log in to GHCR
+  community.docker.docker_login:
+    registry_url: ghcr.io
+    username: "{{ ghcr_user }}"
+    password: "{{ ghcr_token }}"
+  no_log: true
+
+- name: Pull the release image
+  community.docker.docker_image:
+    name: "{{ domofon_image_name }}:{{ app_version }}"
+    source: pull
+
+- name: Keep the database on a named volume
+  community.docker.docker_volume:
+    name: "{{ domofon_volume }}"
+
+- name: Run the application container
+  community.docker.docker_container:
+    name: "{{ domofon_container }}"
+    image: "{{ domofon_image_name }}:{{ app_version }}"
+    restart_policy: always
+    published_ports:
+      - "[{{ mikrus_ipv6 }}]:{{ domofon_port }}:8080"
+    volumes:
+      - "{{ domofon_volume }}:/data"
+    env:
+      APP_ENV: production
+      APP_VERSION: "{{ app_version }}"
+      BASE_URL: "https://{{ domofon_domain }}"
+      MAIL_FROM: "{{ mail_from }}"
+      SMTP_HOST: "{{ smtp_host }}"
+      SMTP_PORT: "{{ smtp_port | string }}"
+      SMTP_USER: "{{ mail_from }}"
+      SMTP_PASSWORD: "{{ smtp_password }}"
+      APP_SECRET: "{{ app_secret }}"
+      EMAIL_WEBHOOK_SECRET: "{{ email_webhook_secret }}"
+      TURNSTILE_SITE_KEY: "{{ turnstile_site_key }}"
+      TURNSTILE_SECRET_KEY: "{{ turnstile_secret_key }}"
+    state: started
+  no_log: true
+
+- name: Wait until the new version answers on the host
+  ansible.builtin.uri:
+    url: "http://[{{ mikrus_ipv6 }}]:{{ domofon_port }}/healthz"
+    return_content: true
+  register: domofon_local_health
+  until: >-
+    domofon_local_health.status | default(0) == 200 and
+    domofon_local_health.json.version | default('') == app_version
+  retries: 20
+  delay: 3

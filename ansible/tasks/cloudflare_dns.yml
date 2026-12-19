@@ -1,0 +1,39 @@
+---
+- name: Point the domain at Cytrus through the Cloudflare proxy
+  community.general.cloudflare_dns:
+    api_token: "{{ cloudflare_api_token }}"
+    zone: "{{ cloudflare_zone }}"
+    record: "{{ domofon_domain }}"
+    type: A
+    value: "{{ cytrus_host }}"
+    proxied: true
+    solo: true
+  no_log: true
+
+- name: Publish DMARC policy
+  community.general.cloudflare_dns:
+    api_token: "{{ cloudflare_api_token }}"
+    zone: "{{ cloudflare_zone }}"
+    record: "_dmarc.{{ domofon_domain }}"
+    type: TXT
+    value: "{{ dmarc_value }}"
+    solo: true
+  no_log: true
+
+- name: Publish Outsider's DKIM key
+  community.general.cloudflare_dns:
+    api_token: "{{ cloudflare_api_token }}"
+    zone: "{{ cloudflare_zone }}"
+    record: "{{ dkim_selector }}._domainkey.{{ domofon_domain }}"
+    type: TXT
+    value: "{{ dkim_value }}"
+    solo: true
+  when: dkim_selector | length > 0 and dkim_value | length > 0
+  no_log: true
+
+- name: Remind about the missing DKIM key
+  ansible.builtin.debug:
+    msg: >-
+      dkim_selector/dkim_value are empty in ansible/group_vars/all.yml: copy the DKIM record from the Outsider panel,
+      otherwise mail from {{ mail_from }} may land in spam.
+  when: dkim_selector | length == 0 or dkim_value | length == 0

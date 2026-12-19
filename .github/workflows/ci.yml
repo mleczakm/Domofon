@@ -30,6 +30,23 @@ jobs:
           node-version: '24'
       - run: node --test cloudflare/email-worker/index.test.mjs
 
+  ansible:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: |
+          pip install ansible==14.4.0 ansible-lint==26.9.0
+          ansible-galaxy collection install -r ansible/requirements.yml
+      - name: Syntax check
+        working-directory: ansible
+        run: ansible-playbook deploy.yml --syntax-check
+      - name: Lint
+        working-directory: ansible
+        run: ansible-lint deploy.yml
+
   docker:
     runs-on: ubuntu-latest
     steps:

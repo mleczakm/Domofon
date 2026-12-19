@@ -1,0 +1,70 @@
+---
+- name: Find the Cloudflare account of the zone
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}"
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+  register: cf_zone
+  no_log: true
+
+- name: Remember the account
+  ansible.builtin.set_fact:
+    cloudflare_account_id: "{{ cf_zone.json.result.account.id }}"
+
+# One upload sets the code, the webhook address and both secrets, so the Worker and the app
+# always share the same EMAIL_WEBHOOK_SECRET.
+- name: Upload the email Worker with its settings
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/accounts/{{ cloudflare_account_id }}/workers/scripts/{{ email_worker_name }}"
+    method: PUT
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+    body_format: form-multipart
+    body:
+      metadata:
+        content: "{{ worker_metadata | to_json }}"
+        mime_type: application/json
+      index.js:
+        content: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../cloudflare/email-worker/src/index.js') }}"
+        filename: index.js
+        mime_type: application/javascript+module
+  vars:
+    worker_metadata:
+      main_module: index.js
+      compatibility_date: "{{ email_worker_compatibility_date }}"
+      observability:
+        enabled: true
+      bindings:
+        - type: plain_text
+          name: WEBHOOK_URL
+          text: "https://{{ domofon_domain }}/hooks/email"
+        - type: secret_text
+          name: WEBHOOK_SECRET
+          text: "{{ email_webhook_secret }}"
+        - type: secret_text
+          name: FALLBACK_ADDRESS
+          text: "{{ email_fallback_address }}"
+  changed_when: true
+  no_log: true
+
+- name: Read verified destination addresses
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/accounts/{{ cloudflare_account_id }}/email/routing/addresses?per_page=50"
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+  register: cf_addresses
+  no_log: true
+
+- name: Check the fallback address
+  ansible.builtin.set_fact:
+    fallback_verified: >-
+      {{ cf_addresses.json.result | selectattr('email', 'equalto', email_fallback_address)
+         | selectattr('verified', 'truthy') | list | length > 0 }}
+  no_log: true
+
+- name: Warn about an unverified fallback address
+  ansible.builtin.debug:
+    msg: >-
+      EMAIL_FALLBACK_ADDRESS is not a verified Email Routing destination address. Add and verify it in
+      Cloudflare (Email > Email Routing > Destination addresses); until then mail the app cannot take is lost.
+  when: not fallback_verified

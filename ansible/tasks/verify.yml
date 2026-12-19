@@ -1,0 +1,26 @@
+---
+- name: Check that Cytrus serves the new version
+  ansible.builtin.uri:
+    url: "http://{{ cytrus_host }}/healthz"
+    headers:
+      Host: "{{ domofon_domain }}"
+    return_content: true
+    timeout: 10
+  register: cytrus_health
+  until: >-
+    cytrus_health.status | default(0) == 200 and
+    cytrus_health.json.version | default('') == app_version
+  retries: 12
+  delay: 15
+
+- name: Check the public address
+  ansible.builtin.uri:
+    url: "https://{{ domofon_domain }}/healthz"
+    return_content: true
+    timeout: 10
+  register: public_health
+  until: >-
+    public_health.status | default(0) == 200 and
+    public_health.json.version | default('') == app_version
+  retries: 12
+  delay: 15

@@ -1,0 +1,107 @@
+---
+# Email Routing is enabled for the subdomain only: the apex mleczki.pl keeps its Zoho MX.
+# One literal rule sends sprawy@domofon.mleczki.pl to the Worker; no zone-wide catch-all,
+# so other subdomains (radzymin.mleczki.pl) are untouched.
+- name: Read MX records of the domain
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}/dns_records?type=MX&name={{ domofon_domain }}"
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+  register: cf_mx
+  no_log: true
+
+- name: Enable Email Routing for the domain
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}/email/routing/dns"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+    body_format: json
+    body:
+      name: "{{ domofon_domain }}"
+  when: cf_mx.json.result | selectattr('content', 'search', 'mx\\.cloudflare\\.net$') | list | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Read MX records again
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}/dns_records?type=MX&name={{ domofon_domain }}"
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+  register: cf_mx_after
+  no_log: true
+
+- name: Require Cloudflare MX records
+  ansible.builtin.assert:
+    that:
+      - cf_mx_after.json.result | selectattr('content', 'search', 'mx\\.cloudflare\\.net$') | list | length > 0
+    fail_msg: Email Routing did not add its MX records for {{ domofon_domain }}
+
+- name: Allow Outsider to send for the domain (SPF)
+  community.general.cloudflare_dns:
+    api_token: "{{ cloudflare_api_token }}"
+    zone: "{{ cloudflare_zone }}"
+    record: "{{ domofon_domain }}"
+    type: TXT
+    value: "{{ spf_value }}"
+    solo: true
+  register: cf_spf
+  failed_when: false
+  no_log: true
+
+- name: Warn when Email Routing keeps its own SPF record
+  ansible.builtin.debug:
+    msg: >-
+      The SPF record of {{ domofon_domain }} could not be changed (Email Routing may lock it). Mail still passes DMARC
+      through Outsider's DKIM signature; set the SPF to "{{ spf_value }}" by hand if you want SPF to pass too.
+  when: cf_spf.failed | default(false)
+
+- name: Read routing rules
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}/email/routing/rules?per_page=50"
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+  register: cf_rules
+  no_log: true
+
+- name: Find the rule of the address
+  ansible.builtin.set_fact:
+    domofon_rules: "{{ cf_rules.json.result | selectattr('matchers', 'contains', routing_matcher) | list }}"
+  vars:
+    routing_matcher:
+      type: literal
+      field: to
+      value: "{{ mail_from }}"
+
+- name: Refuse ambiguous rules
+  ansible.builtin.assert:
+    that:
+      - domofon_rules | length <= 1
+    fail_msg: More than one Email Routing rule matches {{ mail_from }}; remove the extra ones in Cloudflare.
+
+- name: Send the address to the Worker
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/zones/{{ cloudflare_zone_id }}/email/routing/rules{{ ('/' ~ domofon_rules[0].id) if domofon_rules else '' }}"
+    method: "{{ 'PUT' if domofon_rules else 'POST' }}"
+    headers:
+      Authorization: "Bearer {{ cloudflare_api_token }}"
+    body_format: json
+    body: "{{ routing_rule }}"
+  vars:
+    routing_rule:
+      name: Domofon replies
+      enabled: true
+      matchers:
+        - type: literal
+          field: to
+          value: "{{ mail_from }}"
+      actions:
+        - type: worker
+          value:
+            - "{{ email_worker_name }}"
+  when: >-
+    not domofon_rules or
+    not domofon_rules[0].enabled or
+    domofon_rules[0].actions != routing_rule.actions
+  changed_when: true
+  no_log: true
