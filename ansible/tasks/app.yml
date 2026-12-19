@@ -37,6 +37,8 @@
       EMAIL_WEBHOOK_SECRET: "{{ email_webhook_secret }}"
       TURNSTILE_SITE_KEY: "{{ turnstile_site_key }}"
       TURNSTILE_SECRET_KEY: "{{ turnstile_secret_key }}"
+      SUPERADMIN_EMAIL: "{{ superadmin_email }}"
+      SUPERADMIN_NAME: "{{ superadmin_name }}"
     state: started
   no_log: true
 

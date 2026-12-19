@@ -70,8 +70,22 @@ Bez `SMTP_HOST` e-maile są tylko wypisywane w logu.
 | `APP_VERSION` | `dev` | wersja zwracana przez `/healthz` (ustawia wdrożenie) |
 | `CONTACT_FORM_ENDPOINT` | formularz Formspree | adres formularza na stronie głównej |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | – | Cloudflare Turnstile przy rejestracji (opcjonalnie) |
+| `SUPERADMIN_EMAIL`, `SUPERADMIN_NAME` | – | konto zarządzające wszystkimi wspólnotami, zakładane przy starcie (patrz niżej) |
 
-## Komendy administracyjne
+## Pierwsze uruchomienie i nowe wspólnoty
+
+1. Przy starcie aplikacja zakłada konto `SUPERADMIN_EMAIL` (jeśli go nie ma) z prawami do wszystkich
+   wspólnot i wysyła na ten adres link do ustawienia hasła (ważny 3 dni; później nowy przez `/haslo`).
+   Istniejące konto dostaje tylko uprawnienia, bez maila. Kolejne starty niczego nie wysyłają.
+2. Po zalogowaniu `/konto` pokazuje wszystkie wspólnoty i formularz **Nowa wspólnota** (nazwa, adres
+   strony, e-mail i domena zarządcy). Po założeniu przechodzisz do panelu wspólnoty: lista lokali,
+   dodatkowe adresy zarządcy, domyślny termin wysyłki.
+3. Pierwsza osoba, która zarejestruje się we wspólnocie, trafia do akceptacji superadmina (dopóki
+   wspólnota nie ma własnego admina). W panelu wspólnoty: **Akceptuj**, potem **Nadaj admina**.
+   Admin może nadawać i odbierać uprawnienia innym (sobie odebrać nie może).
+4. Hasło zmienisz po zalogowaniu na `/konto/haslo` (inne urządzenia zostają wylogowane).
+
+## Komendy administracyjne (zapas, przez `docker exec domofon domofon …`)
 
 ```bash
 domofon superadmin do@example.com "Imię" "Nazwisko"          # konto zarządzające wszystkimi wspólnotami (drukuje hasło tymczasowe)
@@ -111,6 +125,7 @@ Tagi i release'y powstają zawsze; samo wdrożenie włącza zmienna repozytorium
 | `APP_SECRET`, `EMAIL_WEBHOOK_SECRET` | losowe, min. 32 znaki |
 | `SMTP_PASSWORD` | hasło konta `sprawy@domofon.mleczki.pl` w Outsiderze |
 | `EMAIL_FALLBACK_ADDRESS` | zweryfikowany adres docelowy Email Routing na listy, których aplikacja nie przyjmie |
+| `SUPERADMIN_EMAIL` | Twój adres: konto superadmina z linkiem do ustawienia hasła (imię i nazwisko: zmienna repo `SUPERADMIN_NAME`) |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | opcjonalnie |
 
 Ręcznie zostaje tylko: konto `sprawy@domofon.mleczki.pl` w Outsiderze (hasło do `SMTP_PASSWORD`, rekord

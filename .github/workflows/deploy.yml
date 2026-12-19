@@ -77,6 +77,8 @@ jobs:
           EMAIL_FALLBACK_ADDRESS: ${{ secrets.EMAIL_FALLBACK_ADDRESS }}
           TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          SUPERADMIN_EMAIL: ${{ secrets.SUPERADMIN_EMAIL }}
+          SUPERADMIN_NAME: ${{ vars.SUPERADMIN_NAME }}
           GITHUB_ACTOR: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MIKRUS_SSH_HOST: ${{ secrets.MIKRUS_SSH_HOST }}

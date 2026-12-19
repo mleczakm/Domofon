@@ -38,5 +38,8 @@ dmarc_value: "v=DMARC1; p=none; adkim=r; aspf=r"
 app_secret: "{{ lookup('env', 'APP_SECRET') }}"
 turnstile_site_key: "{{ lookup('env', 'TURNSTILE_SITE_KEY') }}"
 turnstile_secret_key: "{{ lookup('env', 'TURNSTILE_SECRET_KEY') }}"
+# account managing every community; on its first start the app mails it a link to set the password
+superadmin_email: "{{ lookup('env', 'SUPERADMIN_EMAIL') }}"
+superadmin_name: "{{ lookup('env', 'SUPERADMIN_NAME') }}"
 ghcr_user: "{{ lookup('env', 'GITHUB_ACTOR') }}"
 ghcr_token: "{{ lookup('env', 'GHCR_TOKEN') }}"
