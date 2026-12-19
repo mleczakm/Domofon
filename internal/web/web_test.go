@@ -224,7 +224,7 @@ func TestFullFlow(t *testing.T) {
 	e.approve(admin, "slowackiego2", "marta@example.com")
 
 	// Jan opens an issue: it goes to the manager
-	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Cieknący dach nad klatką B"}, "category": {"usterka"}, "visibility": {"all"}, "body": {"Po opadach kapie woda na 4. piętrze."}, "delay": {"0"}})
+	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Cieknący dach nad klatką B"}, "category": {"usterka"}, "visibility": {"all"}, "body": {"Po opadach kapie woda na 4. piętrze."}, "delay": {"now"}})
 	if code != http.StatusOK || !strings.Contains(body, "#1 Cieknący dach") {
 		t.Fatalf("create issue: %d", code)
 	}
@@ -266,7 +266,7 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// a follow-up from Jan is threaded to the manager's reply
-	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Dziękuję, klucz będzie u gospodarza."}, "delay": {"0"}}); code != http.StatusOK {
+	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Dziękuję, klucz będzie u gospodarza."}, "delay": {"now"}}); code != http.StatusOK {
 		t.Fatalf("follow-up: %d", code)
 	}
 	follow := e.lastMailTo("r.gibala@administrator24.pl")
@@ -294,7 +294,7 @@ func TestFullFlow(t *testing.T) {
 func TestScheduledMessage(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	if _, err := e.st.CreateTenant(ctx, store.Tenant{Slug: "slowackiego2", Name: "Słowackiego 2", ManagerEmails: "r.gibala@administrator24.pl", SendDelayHours: 24}); err != nil {
+	if _, err := e.st.CreateTenant(ctx, store.Tenant{Slug: "slowackiego2", Name: "Słowackiego 2", ManagerEmails: "r.gibala@administrator24.pl"}); err != nil {
 		t.Fatal(err)
 	}
 	admin := e.makeAdmin("slowackiego2", "admin@example.com")
@@ -319,9 +319,9 @@ func TestScheduledMessage(t *testing.T) {
 		t.Fatalf("settings: %d", code)
 	}
 
-	// no delay field: the community default (24 h) applies
+	// no delay field: the community default (8:00 on the next working day) applies
 	code, body := jan.post("/slowackiego2/sprawy/nowa", url.Values{"title": {"Stojaki rowerowe przed klatką A"}, "category": {"inne"}, "visibility": {"all"}, "body": {"Proszę o montaż sześciu stojaków."}})
-	if code != http.StatusOK || !strings.Contains(body, "Zaplanowana · wyjdzie jutro") {
+	if code != http.StatusOK || !strings.Contains(body, "Zaplanowana · wyjdzie ") || !strings.Contains(body, " o 08:00") {
 		t.Fatalf("schedule: %d", code)
 	}
 	if managerMails() != 0 {
@@ -358,8 +358,8 @@ func TestScheduledMessage(t *testing.T) {
 		t.Fatalf("neighbour sent the message: %d", code)
 	}
 
-	// a day later the dispatcher sends it, counting the supporters
-	e.st.Now = func() time.Time { return time.Now().UTC().Add(25 * time.Hour) }
+	// after the next working morning the dispatcher sends it, counting the supporters
+	e.st.Now = func() time.Time { return time.Now().UTC().Add(6 * 24 * time.Hour) }
 	e.srv.DispatchDue(ctx)
 	if managerMails() != 1 {
 		t.Fatalf("manager mails: %d", managerMails())
@@ -380,7 +380,7 @@ func TestScheduledMessage(t *testing.T) {
 	if code, body := marta.post(fmt.Sprintf("/slowackiego2/sprawy/1/wiadomosci/%d/reakcja", msg.ID), url.Values{"kind": {"object"}}); code != http.StatusOK || !strings.Contains(body, "już wysłana") {
 		t.Fatalf("react after send: %d", code)
 	}
-	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Czy jest decyzja?"}, "delay": {"2"}}); code != http.StatusOK {
+	if code, _ := jan.post("/slowackiego2/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Czy jest decyzja?"}, "delay": {"2h"}}); code != http.StatusOK {
 		t.Fatalf("follow-up: %d", code)
 	}
 	entries, _ = e.st.Entries(ctx, 1, issue.ID, 0)
@@ -388,7 +388,7 @@ func TestScheduledMessage(t *testing.T) {
 	if code, _ := jan.post(fmt.Sprintf("/slowackiego2/sprawy/1/wiadomosci/%d/wycofaj", follow.ID), url.Values{}); code != http.StatusOK {
 		t.Fatalf("withdraw: %d", code)
 	}
-	e.st.Now = func() time.Time { return time.Now().UTC().Add(30 * time.Hour) }
+	e.st.Now = func() time.Time { return time.Now().UTC().Add(7 * 24 * time.Hour) }
 	e.srv.DispatchDue(ctx)
 	if managerMails() != 1 {
 		t.Fatal("withdrawn message was sent")

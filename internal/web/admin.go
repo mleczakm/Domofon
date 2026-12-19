@@ -176,7 +176,7 @@ func (s *Server) saveTenantSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	upd := *t
 	upd.Name, upd.Address, upd.ManagerEmails, upd.AllowedSenderDomains = name, address, managers, domains
-	upd.SendDelayHours = formDelay(r, t.SendDelayHours)
+	upd.SendDelay = formDelay(r, t.SendDelay)
 	if err := s.Store.UpdateTenantSettings(ctx, upd); err != nil {
 		s.fail(w, r, err)
 		return

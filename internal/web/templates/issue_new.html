@@ -9,7 +9,7 @@
 <div class="field" style="flex:1 1 220px"><label for="visibility">Kto widzi sprawę</label><select id="visibility" name="visibility"><option value="all"{{if eq .Data.Visibility "all"}} selected{{end}}>Wszyscy mieszkańcy</option><option value="private"{{if eq .Data.Visibility "private"}} selected{{end}}>Tylko ja i zarządca</option></select></div>
 </div>
 <div class="field"><label for="body">Treść wiadomości do zarządcy</label><textarea id="body" name="body" rows="9" required>{{.Data.Body}}</textarea><span class="hint">Pisz jak w zwykłym e-mailu: powitanie i podpis z numerem lokalu dodamy sami.</span>{{with .Data.Errors.body}}<span class="error">{{.}}</span>{{end}}</div>
-<div class="field" style="max-width:360px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{$dl := .Data.Delay}}{{range delays}}<option value="{{.Hours}}"{{if eq .Hours $dl}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Do czasu wysyłki sąsiedzi dostaną powiadomienie i mogą wiadomość poprzeć albo zgłosić sprzeciw. Możesz ją też wysłać wcześniej albo wycofać.</span></div>
+<div class="field" style="max-width:360px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{$dl := .Data.Delay}}{{range delays}}<option value="{{.Key}}"{{if eq .Key $dl}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Do czasu wysyłki sąsiedzi dostaną powiadomienie i mogą wiadomość poprzeć albo zgłosić sprzeciw. Możesz ją też wysłać wcześniej albo wycofać.</span></div>
 <div class="row"><button class="btn primary big" type="submit">Zapisz i zaplanuj</button><a href="/{{.Tenant.Slug}}/">Anuluj</a></div>
 </form>
 </section>

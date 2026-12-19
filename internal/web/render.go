@@ -113,7 +113,7 @@ var funcs = template.FuncMap{
 	},
 	"year":     func() int { return time.Now().Year() },
 	"sendTime": sendTime,
-	"delays":   func() []delay { return delays },
+	"delays":   delays,
 	"card": func(i store.Issue, slug, csrf, back string) map[string]any {
 		return map[string]any{"Issue": i, "Slug": slug, "CSRF": csrf, "Back": back}
 	},

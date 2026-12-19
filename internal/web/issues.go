@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/mleczakm/domofon/internal/store"
+	"github.com/mleczakm/domofon/internal/workday"
 )
 
 var tabs = []struct{ Key, Label string }{
@@ -23,25 +24,50 @@ var tabs = []struct{ Key, Label string }{
 
 // delay is a choice of when a message goes to the manager.
 type delay struct {
-	Hours int
+	Key   string
 	Label string
+	hours int
 }
 
-var delays = []delay{
-	{0, "Od razu"},
-	{2, "Za 2 godziny"},
-	{12, "Za 12 godzin"},
-	{24, "Za 24 godziny"},
-	{48, "Za 48 godzin"},
+// morningHour is when messages scheduled for the next working day go out (Warsaw time).
+const morningHour = 8
+
+var delayChoices = []delay{
+	{"workday", "Rano następnego dnia roboczego", 0},
+	{"now", "Od razu", 0},
+	{"2h", "Za 2 godziny", 2},
+	{"12h", "Za 12 godzin", 12},
+	{"24h", "Za 24 godziny", 24},
+	{"48h", "Za 48 godzin", 48},
+}
+
+// sendAt returns when a message with the given delay goes out.
+func sendAt(key string, now time.Time) time.Time {
+	if key == "workday" {
+		return workday.NextMorning(now, morningHour)
+	}
+	for _, d := range delayChoices {
+		if d.Key == key {
+			return now.Add(time.Duration(d.hours) * time.Hour)
+		}
+	}
+	return now
+}
+
+// delays lists the choices; the working-day one names the actual day ("Rano następnego dnia roboczego: pon. 8:00").
+func delays() []delay {
+	out := make([]delay, len(delayChoices))
+	copy(out, delayChoices)
+	out[0].Label += " (" + sendTime(sendAt("workday", time.Now())) + ")"
+	return out
 }
 
 // formDelay reads the chosen delay, falling back to the community's default.
-func formDelay(r *http.Request, def int) int {
-	if h, err := strconv.Atoi(r.PostFormValue("delay")); err == nil {
-		for _, d := range delays {
-			if d.Hours == h {
-				return h
-			}
+func formDelay(r *http.Request, def string) string {
+	v := r.PostFormValue("delay")
+	for _, d := range delayChoices {
+		if d.Key == v {
+			return v
 		}
 	}
 	return def
@@ -84,12 +110,12 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 
 type issueForm struct {
 	Title, Category, Visibility, Body string
-	Delay                             int
+	Delay                             string
 	Errors                            map[string]string
 }
 
 func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
-	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelayHours})
+	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelay})
 	v.Nav = "issues"
 	s.render(w, r, http.StatusOK, "issue_new.html", v)
 }
@@ -98,7 +124,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
 	f := issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
-		Delay: formDelay(r, t.SendDelayHours), Errors: map[string]string{}}
+		Delay: formDelay(r, t.SendDelay), Errors: map[string]string{}}
 	if n := len([]rune(f.Title)); n < 5 || n > 140 {
 		f.Errors["title"] = "Tytuł powinien mieć od 5 do 140 znaków."
 	}
@@ -121,21 +147,21 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, "issue_new.html", v)
 		return
 	}
-	sendAt := s.Store.Now().Add(time.Duration(f.Delay) * time.Hour)
-	issue, entry, err := s.Store.CreateIssue(ctx, t.ID, *u, f.Title, f.Category, f.Visibility, f.Body, sendAt)
+	when := sendAt(f.Delay, s.Store.Now())
+	issue, entry, err := s.Store.CreateIssue(ctx, t.ID, *u, f.Title, f.Category, f.Visibility, f.Body, when)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	var told map[int64]bool
-	if f.Delay > 0 {
+	if f.Delay != "now" {
 		told = s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
-		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(sendAt)))
+		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(when)))
 	} else {
 		s.setFlash(w, "Sprawa wysłana do zarządcy. Dostaniesz powiadomienie, gdy odpowie.")
 	}
 	s.notify(ctx, event{Kind: "new_issue", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, told)
-	if f.Delay == 0 {
+	if f.Delay == "now" {
 		s.DispatchDue(ctx)
 	}
 	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number), http.StatusSeeOther)
@@ -162,7 +188,7 @@ func (s *Server) loadIssue(w http.ResponseWriter, r *http.Request) (store.Issue,
 }
 
 type issueData struct {
-	Delay     int // the community's default delay for new messages
+	Delay     string // the community's default delay for new messages
 	Issue     store.Issue
 	Entries   []store.Entry
 	CanWrite  bool // author or admin may write to the manager
@@ -189,7 +215,7 @@ func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 	if ms := t.Managers(); len(ms) > 0 {
 		manager = ms[0]
 	}
-	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelayHours}
+	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelay}
 	d.CanWrite = d.IsAuthor || isAdmin(ctx)
 	v := s.view(w, r, fmt.Sprintf("#%d %s", issue.Number, issue.Title), d)
 	v.Nav = "issues"
@@ -234,16 +260,16 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, back+"#wpis-"+strconv.FormatInt(entry.ID, 10), http.StatusSeeOther)
 		return
 	}
-	hours := formDelay(r, t.SendDelayHours)
-	sendAt := s.Store.Now().Add(time.Duration(hours) * time.Hour)
-	entry, err := s.Store.ScheduleMessage(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, sendAt)
+	choice := formDelay(r, t.SendDelay)
+	when := sendAt(choice, s.Store.Now())
+	entry, err := s.Store.ScheduleMessage(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if hours > 0 {
+	if choice != "now" {
 		s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
-		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(sendAt)))
+		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(when)))
 	} else {
 		s.DispatchDue(ctx)
 		s.setFlash(w, "Wiadomość wysłana do zarządcy.")

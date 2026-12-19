@@ -16,7 +16,7 @@
 <label><input type="radio" name="kind" value="comment">Komentarz dla sąsiadów</label>
 </div>
 <p class="hint">Wiadomość do zarządcy pójdzie e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>
-<div class="field" style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{range delays}}<option value="{{.Hours}}"{{if eq .Hours $d.Delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Przed wysłaniem sąsiedzi dostaną powiadomienie i mogą wiadomość poprzeć albo zgłosić sprzeciw.</span></div>
+<div class="field" style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{range delays}}<option value="{{.Key}}"{{if eq .Key $d.Delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Przed wysłaniem sąsiedzi dostaną powiadomienie i mogą wiadomość poprzeć albo zgłosić sprzeciw.</span></div>
 {{else}}
 <input type="hidden" name="kind" value="comment">
 <p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.</p>
