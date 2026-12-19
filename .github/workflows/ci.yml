@@ -9,6 +9,13 @@ permissions:
   contents: read
 
 jobs:
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:latest -color
+
   go:
     runs-on: ubuntu-latest
     steps:
@@ -52,3 +59,37 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker build -t domofon:ci .
+
+  # Every green push to main becomes a release: tag RRRRMMDDGGMM (Europe/Warsaw), as in kiddo.
+  # Tags created with GITHUB_TOKEN do not start other workflows, so the deploy is dispatched on the tag.
+  release:
+    needs: [workflows, go, ansible, email-worker, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Date-based version
+        id: version
+        env:
+          TZ: Europe/Warsaw
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(date +'%Y%m%d%H%M')"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version" >/dev/null 2>&1; then
+            version="$(date +'%Y%m%d%H%M%S')"
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Release $VERSION" --generate-notes
+      - name: Deploy the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref "$VERSION"

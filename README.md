@@ -24,8 +24,9 @@ mieszkaniec ──► Domofon ──SMTP (mikr.us Outsider)──► zarządca
   mieszkaniec / oba). Rejestracja → potwierdzenie e-maila (link 24 h) → akceptacja administratora wspólnoty.
 - **Sprawy**: tytuł, kategoria, treść, widoczność (wszyscy mieszkańcy albo tylko autor i zarządca).
   Autor pisze do zarządcy; sąsiedzi komentują i klikają „Mnie też dotyczy” (liczba lokali trafia do maili).
-- **Opóźniona wysyłka**: każda wiadomość do zarządcy wychodzi w wybranym terminie (od razu, za 2, 12,
-  24 lub 48 h; domyślny czas ustawia admin wspólnoty). Do tego czasu mieszkańcy dostają powiadomienie
+- **Opóźniona wysyłka**: każda wiadomość do zarządcy wychodzi w wybranym terminie: domyślnie o 8:00
+  następnego dnia roboczego (bez weekendów i świąt ustawowych), albo od razu, za 2, 12, 24 lub 48 h;
+  domyślny wybór ustawia admin wspólnoty. Do tego czasu mieszkańcy dostają powiadomienie
   i mogą ją poprzeć (lokal doliczany do „Sprawę popiera N lokali”) albo zgłosić sprzeciw z powodem
   (widzą go autor i sąsiedzi, zarządca nie). Autor albo admin może wysłać wcześniej lub wycofać.
 - **Wątek mailowy**: list do zarządcy ma `Message-ID` `<slug.nr.mID.token@domofon.mleczki.pl>`,
@@ -83,9 +84,12 @@ W kontenerze: `docker exec domofon domofon tenant-create …`.
 
 ## Wdrożenie (CI + Ansible)
 
-Po zielonym CI na `main` workflow `.github/workflows/deploy.yml` buduje obraz
-`ghcr.io/mleczakm/domofon:<RRRRMMDDGGMM>` i uruchamia `ansible/deploy.yml`, który przy każdym wdrożeniu
-doprowadza wszystko do stanu z repozytorium:
+Jak w kiddo: każdy zielony push na `main` kończy się w CI release'em z tagiem daty `RRRRMMDDGGMM`
+(Europe/Warsaw). CI od razu uruchamia na tym tagu `.github/workflows/deploy.yml` (tagi utworzone przez
+`GITHUB_TOKEN` same nie uruchamiają workflow, więc nie trzeba osobnego `PAT_TOKEN`). Ręcznie wypchnięty
+tag też się wdraża, a uruchomienie wdrożenia na starszym tagu to powrót do poprzedniej wersji.
+Wdrożenie buduje obraz `ghcr.io/mleczakm/domofon:<tag>` i uruchamia `ansible/deploy.yml`, który przy
+każdym wdrożeniu doprowadza wszystko do stanu z repozytorium:
 
 1. **mikr.us**: kontener `domofon` (wolumen `domofon-data`, port `[IPv6]:8086`), czeka na `/healthz` z nową wersją.
 2. **Cytrus**: `domofon.mleczki.pl` → port 8086 (API `api.mikr.us/domain`).
@@ -95,9 +99,9 @@ doprowadza wszystko do stanu z repozytorium:
    `WEBHOOK_SECRET` (= `EMAIL_WEBHOOK_SECRET` aplikacji) oraz `FALLBACK_ADDRESS` w jednym uploadzie.
 5. **Email Routing**: włączony tylko dla subdomeny (MX `mleczki.pl` w Zoho bez zmian) i jedna reguła
    `sprawy@domofon.mleczki.pl` → Worker. Bez reguły catch-all, więc inne subdomeny (np. radzymin) są nietknięte.
-6. Sprawdzenie przez Cytrus i publiczny adres, że odpowiada nowa wersja; potem release na GitHubie.
+6. Sprawdzenie przez Cytrus i publiczny adres, że `/healthz` zwraca wersję z tagu.
 
-Wdrożenie włącza zmienna repozytorium `DEPLOY_PRODUCTION=true`. Sekrety (repozytorium lub środowisko `production`):
+Tagi i release'y powstają zawsze; samo wdrożenie włącza zmienna repozytorium `DEPLOY_PRODUCTION=true`. Sekrety (repozytorium lub środowisko `production`):
 
 | Sekret | Skąd |
 |---|---|
