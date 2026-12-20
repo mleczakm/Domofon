@@ -639,7 +639,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await residentAnnouncements.getByRole('button',{name:'Archiwum'}).click();
     await residentAnnouncements.getByRole('heading',{name:'Testowy przegląd instalacji – zmiana'}).waitFor();
     await announcementsAdmin.close(); await announcementsResident.close();
-    await t.test('U14: brak potwierdzonej wysyłki nie uruchamia progów oczekiwania', {todo:'B14: oczekiwanie zaczyna się przed potwierdzeniem SMTP'}, async () => {
+    await t.test('U14: brak potwierdzonej wysyłki nie uruchamia progów oczekiwania', async () => {
       const history=await browser.newPage({storageState:janState});
       try {
         const response=await history.request.get(url+'/slowackiego2/sprawy/'+oldestNumber+'/przypomnienia');
@@ -649,7 +649,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(data.level,0,'nie należy naliczać progów oczekiwania przed potwierdzeniem dostarczenia');
       } finally { await history.close(); }
     });
-    await t.test('U02: kolejka nie ujawnia zdarzenia prywatnej sprawy', {todo:'B02: kolejka zwraca numer prywatnej sprawy'}, async () => {
+    await t.test('U02: kolejka nie ujawnia zdarzenia prywatnej sprawy', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
         const response=await history.request.get(url+'/slowackiego2/admin/kolejka');
@@ -658,7 +658,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(queue.items.some(item=>item.issue_number===3),false,'administrator nie powinien widzieć zdarzenia prywatnej sprawy');
       } finally { await history.close(); }
     });
-    await t.test('U02: administrator nie może zmienić stanu prywatnej wiadomości', {todo:'B02: operacja kolejki nie sprawdza widoczności'}, async () => {
+    await t.test('U02: administrator nie może zmienić stanu prywatnej wiadomości', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
         const entry=execFileSync('python3',['-c',"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"SELECT id FROM entries WHERE body='PRYWATNA SYNTETYCZNA NIEPEWNA'\").fetchone()[0])",env.DATABASE_PATH],{encoding:'utf8'}).trim();
@@ -668,7 +668,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.ok([403,404].includes(response.status()),'zmiana prywatnego wpisu powinna być zabroniona, otrzymano '+response.status());
       } finally { await history.close(); }
     });
-    await t.test('U02: podgląd blokady nie ujawnia liczby prywatnych spraw', {todo:'B02: podgląd skutków ujawnia prywatne sprawy'}, async () => {
+    await t.test('U02: podgląd blokady nie ujawnia liczby prywatnych spraw', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
         const members=await (await history.request.get(url+'/slowackiego2/admin/czlonkowie?q=jan%40example.com')).json();
@@ -679,7 +679,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.doesNotMatch(preview.consequences.join(' '),/prywatn/i,'administrator nie powinien poznać liczby cudzych prywatnych spraw');
       } finally { await history.close(); }
     });
-    await t.test('U21: statystyki nie ujawniają liczby prywatnych spraw', {todo:'B21: JSON ujawnia excluded.private'}, async () => {
+    await t.test('U21: statystyki nie ujawniają liczby prywatnych spraw', async () => {
       const page=await browser.newPage({storageState:adminState});
       try {
         const response=await page.request.get(url+'/slowackiego2/admin/statystyki?from=2020-01-01&to=2099-12-31');
@@ -688,7 +688,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.ok(!Object.hasOwn(data.metrics.excluded,'private') || data.metrics.excluded.private === null, 'liczba prywatnych spraw nie powinna być ujawniana');
       } finally { await page.close(); }
     });
-    await t.test('U21: JSON i CSV nie ujawniają małej grupy', {todo:'B21: chroniona liczebność pozostaje w API'}, async () => {
+    await t.test('U21: JSON i CSV nie ujawniają małej grupy', async () => {
       const page=await browser.newPage({storageState:adminState});
       try {
         const range='?from=2020-02-01&to=2020-02-01';
@@ -709,7 +709,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(await history.getByText('HISTORYCZNE PRYWATNE POWIADOMIENIE #3').count(),0, 'administrator nie powinien zobaczyć treści ani numeru prywatnej sprawy');
       } finally { await history.close(); }
     });
-    await t.test('U23: anonimizacja nie zmienia wpisu innej osoby o tym samym nazwisku', {todo:'B23: globalne zastępowanie zmienia cudzy tekst'}, async () => {
+    await t.test('U23: anonimizacja nie zmienia wpisu innej osoby o tym samym nazwisku', async () => {
       const page=await browser.newPage({storageState:janState});
       try {
         const fixture=path.join(__dirname,'privacy-collision-fixture.py');
