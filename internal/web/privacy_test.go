@@ -133,7 +133,7 @@ func TestExportAndAnonymization(t *testing.T) {
 	if code := tw.admin.postJSON("/dom/admin/czlonkowie/"+id2s(mem.ID)+"/anonimizuj", url.Values{}, &prev); code != http.StatusConflict || prev.Error != "confirm_required" {
 		t.Fatalf("preview: %d %+v", code, prev)
 	}
-	if prev.WouldChange["users"] != 1 || prev.WouldChange["entries.body"] == 0 || prev.WouldChange["outbox"] == 0 {
+	if prev.WouldChange["users"] != 1 || prev.WouldChange["texts.entries"] == 0 || prev.WouldChange["texts.outbox"] == 0 {
 		t.Fatalf("plan: %+v", prev.WouldChange)
 	}
 	if u := mustUser(t, e, tw.janEmail); u.FirstName != "Jan" {
@@ -194,4 +194,49 @@ func mustUserByName(t *testing.T, e *env, first string) store.User {
 	}
 	u, _ := e.st.UserByID(context.Background(), uid)
 	return u
+}
+
+func TestAnonymizationDoesNotRewriteMentionsOfNamesakes(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tw := e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	tw.newIssue(tw.marta, "Winda", "all", "now")
+	mk := func(email string) store.User {
+		u, err := e.st.CreateUser(ctx, store.User{Email: email, FirstName: "Adam", LastName: "Kowalski", PasswordHash: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	one, two := mk("adam1@example.com"), mk("adam2@example.com")
+	issue := tw.issue(1)
+	add := func(author int64, body string) {
+		if _, err := e.st.DB.Exec(`INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, created_at) VALUES (?, ?, 'comment', ?, 'Marta', ?, 'done', ?)`,
+			tw.tenant.ID, issue.ID, author, body, store.Format(time.Now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marta := mustUser(t, e, "marta@dom.example.com")
+	add(marta.ID, "Pisał o tym Adam Kowalski z klatki B.")
+	add(one.ID, "Mówi Adam Kowalski, a Adam Kowalskiego nie znam. Adam Kowalski-Nowak też nie.")
+	prev, err := e.st.AnonymizeUser(ctx, one.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prev.Tables["texts.entries"] != 1 { // only the person's own entry: the namesake makes the mention in the other one ambiguous
+		t.Fatalf("plan: %+v", prev.Tables)
+	}
+	if _, err := e.st.AnonymizeUser(ctx, one.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	var theirs, mine string
+	_ = e.st.DB.QueryRow(`SELECT body FROM entries WHERE author_id = ? AND body LIKE 'Pisał%'`, marta.ID).Scan(&theirs)
+	_ = e.st.DB.QueryRow(`SELECT body FROM entries WHERE author_id = ?`, one.ID).Scan(&mine)
+	if theirs != "Pisał o tym Adam Kowalski z klatki B." {
+		t.Fatalf("a mention that may be about the namesake was rewritten: %q", theirs)
+	}
+	if !strings.Contains(mine, "Mówi Usunięty użytkownik,") || !strings.Contains(mine, "Adam Kowalskiego") || !strings.Contains(mine, "Adam Kowalski-Nowak") {
+		t.Fatalf("own text: %q", mine)
+	}
+	_ = two
 }

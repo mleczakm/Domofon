@@ -141,37 +141,39 @@ func loadTemplates() (*templates, error) {
 
 // View is what every page template gets.
 type View struct {
-	Title      string
-	User       *store.User
-	Tenant     *store.Tenant
-	Member     *store.Membership
-	Admin      bool
-	CSRF       string
-	Flash      string
-	Unread     int
-	Nav        string
-	Turnstile  string
-	ContactURL string
-	BaseURL    string
-	Events     string // live updates stream of the community, for approved members
-	Issue      int64  // number of the issue shown, for live timeline refresh
-	Data       any
+	Title       string
+	User        *store.User
+	Tenant      *store.Tenant
+	Member      *store.Membership
+	Admin       bool
+	CSRF        string
+	Flash       string
+	Unread      int
+	Nav         string
+	Turnstile   string
+	ContactURL  string
+	BaseURL     string
+	DemoEnabled bool   // DEMO_ENABLED: the landing page may offer the demonstration
+	Events      string // live updates stream of the community, for approved members
+	Issue       int64  // number of the issue shown, for live timeline refresh
+	Data        any
 }
 
 func (s *Server) view(w http.ResponseWriter, r *http.Request, title string, data any) View {
 	ctx := r.Context()
 	v := View{
-		Title:      title,
-		User:       userFrom(ctx),
-		Tenant:     tenantFrom(ctx),
-		Member:     memberFrom(ctx),
-		Admin:      isAdmin(ctx),
-		CSRF:       fmt.Sprint(ctx.Value(ctxCSRF)),
-		Flash:      s.takeFlash(w, r),
-		Turnstile:  s.Cfg.TurnstileSiteKey,
-		ContactURL: s.Cfg.ContactFormEndpoint,
-		BaseURL:    s.Cfg.BaseURL.String(),
-		Data:       data,
+		Title:       title,
+		User:        userFrom(ctx),
+		Tenant:      tenantFrom(ctx),
+		Member:      memberFrom(ctx),
+		Admin:       isAdmin(ctx),
+		CSRF:        fmt.Sprint(ctx.Value(ctxCSRF)),
+		Flash:       s.takeFlash(w, r),
+		Turnstile:   s.Cfg.TurnstileSiteKey,
+		ContactURL:  s.Cfg.ContactFormEndpoint,
+		BaseURL:     s.Cfg.BaseURL.String(),
+		DemoEnabled: s.Cfg.Demo,
+		Data:        data,
 	}
 	if v.User != nil && v.Tenant != nil {
 		v.Unread, _ = s.Store.UnreadCount(ctx, v.Tenant.ID, v.User.ID)

@@ -1,0 +1,16 @@
+{{define "content"}}
+{{$slug := .Tenant.Slug}}
+<div class="stack">
+{{if .Data.One}}<p><a href="/{{$slug}}/ogloszenia">← Wszystkie ogłoszenia</a></p>{{else}}
+<h1>Ogłoszenia wspólnoty</h1>
+<p class="muted">Ogłoszenia nie tworzą sprawy i nie wysyłają wiadomości do zarządcy.</p>
+<nav class="row" aria-label="Zakres ogłoszeń"><a class="btn" href="/{{$slug}}/ogloszenia"{{if not .Data.Archive}} aria-current="page"{{end}}>Aktualne</a><a class="btn" href="/{{$slug}}/ogloszenia?tab=archiwum"{{if .Data.Archive}} aria-current="page"{{end}}>Archiwum</a></nav>
+{{end}}
+{{range .Data.Items}}<article class="card stack" id="ogloszenie-{{.ID}}">
+{{if $.Data.One}}<h1>{{.Title}}</h1>{{else}}<h2><a href="/{{$slug}}/ogloszenia/{{.ID}}">{{.Title}}</a></h2>{{end}}
+<p class="muted">{{if .Pinned}}Przypięte · {{end}}{{if .PublishedAt.IsZero}}Szkic{{else}}{{human .PublishedAt}}{{end}}{{if not .EditedAt.IsZero}} · edytowane{{end}}{{if eq .State "archived"}} · archiwalne{{end}}</p>
+<div style="white-space:pre-wrap">{{.Body}}</div>
+</article>
+{{else}}<div class="card empty">Brak ogłoszeń.</div>{{end}}
+</div>
+{{end}}

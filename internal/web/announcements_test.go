@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"github.com/mleczakm/domofon/internal/store"
 	"net/http"
 	"net/url"
 	"strings"
@@ -166,4 +167,26 @@ func countNotifications(e *env, kind string) int {
 	var n int
 	_ = e.st.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE kind = ?`, kind).Scan(&n)
 	return n
+}
+
+func TestAnnouncementLinksOpenAReadablePageWithoutScript(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	var made announcementJSON
+	if code := tw.admin.postJSON("/dom/admin/ogloszenia", url.Values{"title": {"Przegląd instalacji gazowej"}, "body": {"W piątek od 9:00 wejdzie serwis."}, "audience": {"all"}}, &made); code != http.StatusOK && code != http.StatusCreated {
+		t.Fatalf("create: %d", code)
+	}
+	if code := tw.admin.postJSON("/dom/admin/ogloszenia/"+itoa(int(made.ID))+"/publikuj", url.Values{"confirm": {"1"}}, nil); code != http.StatusOK {
+		t.Fatalf("publish: %d", code)
+	}
+	for _, path := range []string{"/dom/ogloszenia", "/dom/ogloszenia/" + itoa(int(made.ID))} {
+		code, body := tw.jan.get(path)
+		if code != http.StatusOK || !strings.Contains(body, "<html") || !strings.Contains(body, "Przegląd instalacji gazowej") || !strings.Contains(body, "W piątek od 9:00") {
+			t.Fatalf("%s: %d %.200s", path, code, body)
+		}
+	}
+	n := store.Notification{Kind: "announcement"}
+	if n.Path("dom") != "/dom/ogloszenia" || (store.Notification{Number: 7}).Path("dom") != "/dom/sprawy/7" {
+		t.Fatal("notification paths")
+	}
 }

@@ -571,7 +571,7 @@ func TestImportantAdminActionsNeedConfirmationAndAreLogged(t *testing.T) {
 		t.Fatalf("consequences: %d %+v", code, sk)
 	}
 	all := strings.Join(sk.Consequences, "\n")
-	if !strings.Contains(all, "prywatne (1)") || !strings.Contains(all, "Zaplanowane wiadomości do zarządcy (2)") {
+	if strings.Contains(strings.ToLower(all), "prywatn") || !strings.Contains(all, "Zaplanowane wiadomości do zarządcy (2)") {
 		t.Fatalf("consequences miss the numbers: %s", all)
 	}
 	if strings.Contains(all, "pleśni") || strings.Contains(all, "Brama") {
@@ -976,5 +976,20 @@ func TestReadinessReportsWhatIsMissingWithoutSecrets(t *testing.T) {
 	}
 	if code, _ := tw.jan.get("/dom/admin/gotowosc"); code != http.StatusForbidden {
 		t.Fatal(code)
+	}
+}
+
+func TestBlockPreviewDoesNotRevealPrivateIssues(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzad@example.com", "", "admin@dom.example.com")
+	tw.newIssue(tw.jan, "Brama garażowa", "all", "1h")
+	tw.newIssue(tw.jan, "Sprawa wstydliwa", "private", "1h")
+	jan := mustUser(t, e, tw.janEmail)
+	mem, _ := e.st.Membership(context.Background(), tw.tenant.ID, jan.ID)
+	for _, decision := range []string{"block", "unblock"} {
+		code, body := tw.admin.get(fmt.Sprintf("/dom/admin/czlonkowie/%d/skutki?decision=%s", mem.ID, decision))
+		if code != http.StatusOK || strings.Contains(strings.ToLower(body), "prywatn") {
+			t.Fatalf("%s preview: %d %s", decision, code, body)
+		}
 	}
 }
