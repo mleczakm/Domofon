@@ -254,3 +254,6 @@ input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
 [data-attachment-picker][hidden] { display: none; }
 .attachment-thumb { max-width: min(100%, 220px); max-height: 180px; object-fit: contain; border-radius: 8px; margin-top: 6px; }
 .attachment-list { margin: 0; padding-left: 22px; overflow-wrap: anywhere; }
+
+[data-draft-panel][hidden], [data-draft-conflict][hidden] { display: none; }
+[data-draft-other] { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }

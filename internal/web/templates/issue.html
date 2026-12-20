@@ -1,3 +1,4 @@
+{{define "head"}}<script src="/static/drafts.js" defer></script>{{end}}
 {{define "content"}}
 {{$d := .Data}}{{$i := .Data.Issue}}{{$slug := .Tenant.Slug}}
 <div class="stack" style="gap:10px">
@@ -10,7 +11,7 @@
 <div id="timeline" class="stack">{{template "timeline" .}}</div>
 {{if and $d.Closed $d.Draft}}<section class="card stack"><div class="notice" role="alert" tabindex="-1" data-error-summary>{{.Data.Draft.Error}} Skopiuj treść przed opuszczeniem strony.</div><label for="closed-draft">Niewysłana treść</label><textarea id="closed-draft" readonly>{{.Data.Draft.Body}}</textarea></section>{{end}}
 {{if ne $i.Status "closed"}}<section class="card stack" aria-label="Dodaj wpis">
-<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack" data-single-submit data-preview-url="/{{$slug}}/sprawy/{{$i.Number}}/podglad">{{template "csrf" .CSRF}}<input type="hidden" name="submission" value="{{$d.Token}}">
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack" data-single-submit data-draft-url="/{{.Tenant.Slug}}/szkice/sprawa-{{$i.Number}}" data-preview-url="/{{$slug}}/sprawy/{{$i.Number}}/podglad">{{template "csrf" .CSRF}}<input type="hidden" name="submission" value="{{$d.Token}}">
 {{with $d.Draft}}{{if .Error}}<div class="notice" role="alert" tabindex="-1" data-error-summary>{{.Error}}</div>{{end}}{{end}}
 {{if $d.CanWrite}}
 <div class="kinds" role="radiogroup" aria-label="Rodzaj wpisu">
@@ -27,6 +28,7 @@
 <textarea id="body" name="body" rows="4" minlength="2" maxlength="10000" required aria-describedby="entry-body-hint{{with $d.Draft}}{{if .Error}} entry-body-error{{end}}{{end}}"{{with $d.Draft}}{{if .Error}} aria-invalid="true"{{end}}{{end}}>{{with $d.Draft}}{{.Body}}{{end}}</textarea>{{with $d.Draft}}{{if .Error}}<span class="error" id="entry-body-error">{{.Error}}</span>{{end}}{{end}}
 <span class="hint" id="entry-body-hint">Wpis może mieć od 2 do 10 000 znaków.</span>
 <div class="field" data-attachment-picker data-upload-url="/{{.Tenant.Slug}}/zalaczniki" hidden><label for="attachment-file">Załączniki (JPEG, PNG lub PDF)</label><input id="attachment-file" type="file" accept="image/jpeg,image/png,application/pdf" multiple><span class="hint">Do 3 plików; po przygotowaniu do 5 MB każdy i 10 MB łącznie.</span><div data-attachment-list class="stack"></div><p data-attachment-status role="status" aria-live="polite" class="hint"></p></div>
+<div class="notice" data-draft-panel hidden><p data-draft-status role="status" aria-live="polite"></p><div data-draft-conflict hidden><p>Przywrócenie zastąpi tekst w formularzu; zapis bieżącej wersji zastąpi szkic na koncie. Załączniki dodaj ponownie.</p><pre data-draft-other></pre><div class="row"><button class="btn" type="button" data-draft-restore>Przywróć zapisany szkic</button><button class="btn" type="button" data-draft-keep>Zapisz bieżącą wersję</button></div></div><button class="linkbtn" type="button" data-draft-delete>Usuń szkic ze wszystkich kart</button></div>
 <div data-preview-result class="notice" role="status" tabindex="-1" hidden></div>
 <div class="row">{{if $d.CanWrite}}<button class="btn" type="button" data-preview-button hidden>Podgląd wiadomości</button>{{end}}<button class="btn primary" data-entry-submit type="submit" style="margin-left:auto">Wyślij</button></div>
 </form>
