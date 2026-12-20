@@ -4,8 +4,8 @@ Wymagane: Go, Node.js, Python 3 (standardowy moduł sqlite3) i Chromium. `npm ci
 
 `prototyp-integracji.html` jest samodzielną makietą U25 na danych testowych, bez dostawcy i bez połączenia sieciowego. Przycisk sprawdza duplikat i konflikt mapowania w pamięci karty; nie jest implementacją synchronizacji backendu.
 
-Testy przechwytują żądania formularza kontaktowego, generują i odczytują lokalny kod QR zaproszenia, sprawdzają wydruk oraz pracę na telefonie. Scenariusze ogłoszeń używają wyłącznie powiadomień w aplikacji; test poczty działa w trybie symulacji. Wykonywane TODO U14 i U02 dokumentują błędy progów ponagleń oraz prywatności kolejki i podglądu skutków, opisane w `docs/ux/e3.md` i `docs/ux/e1.md`. Kod wyjścia test runnera dla TODO jest zerowy, mimo niezaliczonych asercji.
+Testy przechwytują żądania formularza kontaktowego, generują i odczytują lokalny kod QR zaproszenia, sprawdzają wydruk oraz pracę na telefonie. Scenariusze ogłoszeń używają wyłącznie powiadomień w aplikacji; test poczty działa w trybie symulacji. Testy U14 i U02 dotyczące progów oraz prywatności kolejki i podglądu skutków są zwykłymi testami, bez TODO.
 
-Test B14 z `waiting-order-fixture.py` sprawdza kolejność faktycznych potwierdzeń SMTP; skrypt odmawia pracy poza tymczasową bazą testu. Scenariusz pozostaje wykonywanym TODO do poprawki backendu, mimo że proces testowy kończy się kodem 0.
+Test B14 z `waiting-order-fixture.py` sprawdza kolejność potwierdzeń SMTP; `reminder-old-fixture.py` przygotowuje historyczną wysyłkę do testu podglądu i potwierdzenia. Skrypty odmawiają pracy poza tymczasową bazą testu.
 
-Dodatkowy test B23 odtwarza kolizję nazw różniących się wielkością polskich liter; pozostaje wykonywanym TODO do poprawki backendu. Test używa wyłącznie tymczasowej bazy i syntetycznych kont.
+Dodatkowy test B23 sprawdza kolizję nazw różniących się wielkością polskich liter i ochronę cudzego wpisu. Test używa wyłącznie tymczasowej bazy i syntetycznych kont. Zestaw obejmuje też usunięcie konta, kolejkę niejednoznacznych wiadomości i symulator integracji; nie jest kompletnym audytem dostępności ani sprawdzeniem rzeczywistej poczty lub push.
