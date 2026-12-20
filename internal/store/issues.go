@@ -512,13 +512,17 @@ func (s *Store) IssuePage(ctx context.Context, tenantID int64, f IssueFilter) (I
 	return out, s.fillUnread(ctx, tenantID, f.Viewer, out.Issues)
 }
 
+// notifVisible hides notifications about issues the recipient may no longer see (an old notification about a
+// private issue of somebody else, for instance one written before the visibility rule was tightened).
+const notifVisible = `(n.issue_id IS NULL OR i.visibility = 'all' OR i.author_id = n.user_id)`
+
 // fillUnread sets Issue.Unread from the viewer's unread notifications.
 func (s *Store) fillUnread(ctx context.Context, tenantID, viewer int64, list []Issue) error {
 	if len(list) == 0 || viewer == 0 {
 		return nil
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT issue_id, COUNT(*) FROM notifications
-		WHERE tenant_id = ? AND user_id = ? AND read_at IS NULL AND issue_id IS NOT NULL GROUP BY issue_id`, tenantID, viewer)
+	rows, err := s.DB.QueryContext(ctx, `SELECT n.issue_id, COUNT(*) FROM notifications n JOIN issues i ON i.id = n.issue_id
+		WHERE n.tenant_id = ? AND n.user_id = ? AND n.read_at IS NULL AND `+notifVisible+` GROUP BY n.issue_id`, tenantID, viewer)
 	if err != nil {
 		return err
 	}
@@ -880,7 +884,8 @@ func (s *Store) NotificationByID(ctx context.Context, id int64) (NotificationRef
 // UnreadCount returns the number of unread notices.
 func (s *Store) UnreadCount(ctx context.Context, tenantID, userID int64) (int, error) {
 	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE tenant_id = ? AND user_id = ? AND read_at IS NULL`, tenantID, userID).Scan(&n)
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications n LEFT JOIN issues i ON i.id = n.issue_id
+		WHERE n.tenant_id = ? AND n.user_id = ? AND n.read_at IS NULL AND `+notifVisible, tenantID, userID).Scan(&n)
 	return n, err
 }
 
@@ -888,7 +893,7 @@ func (s *Store) UnreadCount(ctx context.Context, tenantID, userID int64) (int, e
 func (s *Store) Notifications(ctx context.Context, tenantID, userID int64) ([]Notification, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT n.id, COALESCE(n.issue_id, 0), COALESCE(i.number, 0), n.kind, n.text, n.created_at, n.read_at IS NOT NULL
 		FROM notifications n LEFT JOIN issues i ON i.id = n.issue_id
-		WHERE n.tenant_id = ? AND n.user_id = ? ORDER BY n.id DESC LIMIT 50`, tenantID, userID)
+		WHERE n.tenant_id = ? AND n.user_id = ? AND `+notifVisible+` ORDER BY n.id DESC LIMIT 50`, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}

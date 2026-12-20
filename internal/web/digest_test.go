@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mleczakm/domofon/internal/store"
 )
@@ -200,5 +201,31 @@ func TestAccountMailGoesBeforeADigestBacklog(t *testing.T) {
 	claimed, err := e.st.ClaimMail(ctx, 2)
 	if err != nil || len(claimed) != 2 || claimed[0].Subject != "Reset hasła" || claimed[1].Subject != "powiadomienie" {
 		t.Fatalf("claim order: %+v %v", claimed, err)
+	}
+}
+
+func TestHistoricalNotificationsOfPrivateIssuesAreHiddenFromOthers(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	tw.newIssue(tw.jan, "Wilgoć w piwnicy lokalu 12", "private", "1h")
+	adm := mustUser(t, e, tw.adminEmail)
+	issue := tw.issue(1)
+	// an old row, as written before the rule: the administrator was told about somebody's private issue
+	if _, err := e.st.DB.Exec(`INSERT INTO notifications (tenant_id, user_id, issue_id, kind, text, created_at) VALUES (?, ?, ?, 'new', 'HISTORYCZNE PRYWATNE POWIADOMIENIE #1', ?)`,
+		tw.tenant.ID, adm.ID, issue.ID, store.Format(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := e.st.UnreadCount(context.Background(), tw.tenant.ID, adm.ID); n != 0 {
+		t.Fatalf("unread count includes a private issue of somebody else: %d", n)
+	}
+	if code, body := tw.admin.get("/dom/powiadomienia"); code != http.StatusOK || strings.Contains(body, "HISTORYCZNE") {
+		t.Fatalf("notifications page: %d", code)
+	}
+	// the author still sees their own
+	jan := mustUser(t, e, tw.janEmail)
+	_, _ = e.st.DB.Exec(`INSERT INTO notifications (tenant_id, user_id, issue_id, kind, text, created_at) VALUES (?, ?, ?, 'reply', 'Odpowiedź w Twojej sprawie', ?)`, tw.tenant.ID, jan.ID, issue.ID, store.Format(time.Now()))
+	ns, _ := e.st.Notifications(context.Background(), tw.tenant.ID, mustUser(t, e, tw.janEmail).ID)
+	if len(ns) == 0 {
+		t.Fatal("the author lost notifications about their own private issue")
 	}
 }
