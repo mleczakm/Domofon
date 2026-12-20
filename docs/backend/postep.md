@@ -17,24 +17,43 @@ Baza wyjściowa: `121f5a4`. Nic nie jest wdrożone ani wypchnięte.
 | E2 | B08 | gotowe | rejestracja w jednej transakcji, ponowienie linku bez ujawniania kont (3/h), korekta po odrzuceniu, blokada skuteczna, kontakt z administratorem |
 | E2 | B09 | gotowe | lista członków (JSON), kolejka wysyłki, kontrolowane ponowienie, raport gotowości poczty |
 | E2 | B10 | gotowe | dziennik zmian, `confirm=1` dla ważnych działań z podglądem skutków, zmiana lokalu/roli, ostatni administrator |
+| E3 | B11 | gotowe | statusy `in_progress`/`resolved`, termin deklarowany, opis rozwiązania, potwierdzenie przez autora, historia przejść (`issue_transitions`), reguły odpowiedzi i nowej wiadomości po rozwiązaniu |
+| E3 | B12 | gotowe | `GET /sprawy/podobne` (max 3, tylko otwarte i widoczne), pole `location` w sprawie, podglądzie i mailu |
+| E3 | B13 | gotowe | załączniki JPEG/PNG/PDF w obu kierunkach, usuwanie EXIF, autoryzowany odczyt, `multipart` do zarządcy, pominięte pliki z odpowiedzi, sprzątanie, backup plików |
+| E3 | B14 | gotowe | progi 3/7/14/30 dni roboczych (konfigurowalne), jedno zdarzenie na próg i okres, ponaglenie i eskalacja jako propozycje z potwierdzeniem |
+| E3 | B15 | gotowe | szkice per konto i wspólnota z wersjami (409 przy dwóch kartach), token `submission` — powtórzony POST tworzy jedną sprawę/wpis |
 
 ## Gałęzie gotowe dla UI
 
 * `codex/domofon-ready-e1` — kontrakt: `git show codex/domofon-backend:docs/backend/e1.md`.
 * `codex/domofon-ready-e2` — kontrakt: `git show codex/domofon-backend:docs/backend/e2.md`.
+* `codex/domofon-ready-e3` — kontrakt: `git show codex/domofon-backend:docs/backend/e3.md`.
 
-## Testy (E1–E2)
+## Testy (E1–E3)
 
 `gofmt`, `go vet ./...`, `go test -race -count=1 ./...`, `node --test cloudflare/email-worker/index.test.mjs`, `git diff --check` — zielone. Dev-seed na `data/audit-b.db` (127.0.0.1:18471, bez SMTP) uruchomiony ręcznie: wiadomości `simulated`.
 
-Migracje: `002_e1.sql` (przebudowa `entries`/`outbox`), `003_e2.sql` (addytywna: `admin_log`, `throttle`, `memberships.resubmitted_at`).
+Migracje: `002_e1.sql` (przebudowa `entries`/`outbox`), `003_e2.sql` (addytywna: `admin_log`, `throttle`, `memberships.resubmitted_at`),
+`004_e3.sql` (przebudowa `issues` z nowymi statusami i kolumnami, `issue_transitions` z jednym wierszem startowym na sprawę, `attachments`, `reminders`, `drafts`, `submissions`, kolumny `tenants.reminder_days`/`escalation_email`).
+Sprawdzone na pustej bazie, na kopii `data/audit-b.db` (stan 002 → 004: 4 sprawy zachowane, `integrity_check` ok, `foreign_key_check` puste) oraz w `store_test` (przebudowa tabeli z danymi, restart, FK włączone po migracji).
 
-## Ograniczenia E2
+## Ograniczenia E2–E3
 
-* Trasy JSON bez szablonów HTML: podgląd wiadomości, kolejka, gotowość, skutki, lista członków, dziennik zmian (dziennik użyje `admin_log.html`, gdy UI go doda).
-* Szablony nie czytają jeszcze `Data.Draft`, `Data.Confirm`, `pendingData`, nowych pól listy.
+* Trasy JSON bez szablonów HTML: podgląd wiadomości, kolejka, gotowość, skutki, lista członków, dziennik zmian, przypomnienia, szkice, załączniki,
+  lista oczekujących (dziennik użyje `admin_log.html`, gdy UI go doda).
+* Szablony nie czytają jeszcze `Data.Draft`, `Data.Confirm`, `pendingData`, `Data.StatusForm`, `Data.History`, `Entry.Attachments`,
+  `Issue.WaitingDays/WaitingLevel`, `Data.Token` (pole `submission`).
 * Blokada konta nie wycofuje zaplanowanych wiadomości zablokowanej osoby (skutki to opisują).
+* PDF: metadane **nie są usuwane** (są odrzucane pliki z aktywną treścią); obrazy inline w mailach od zarządcy są ignorowane.
+* Ponaglenie i eskalacja nigdy nie wychodzą same — wymagają `confirm=1`; bez `escalation_email` eskalacja jest niemożliwa.
+* Powiadomienia o progach są tylko w aplikacji (bez maila); zbiorczy mail dobowy to B16.
+
+## Do ustawienia poza Domofonem (E3)
+
+* `FILES_DIR` (opcjonalnie): domyślnie `files/` obok bazy, czyli w tym samym wolumenie Dockera. Backup bazy **musi** objąć też ten katalog
+  (`domofon backup <ścieżka>` robi kopię bazy i `<ścieżka>.files/`).
+* Per wspólnota (panel administratora): adres eskalacji i ewentualnie własne progi — bez adresu eskalacja jest wyłączona.
 
 ## Następny krok
 
-E3: B11 (`in_progress`/`resolved`, historia przejść) — najpierw `docs/backend/e3.md`; potem B12–B15.
+E4: B16 (zbiorczy mail dobowy) → B17 (Web Push za flagą) → B18 (zaproszenia/import) → B19 (kreator, demo) → B20 (ogłoszenia). Najpierw `docs/backend/e4.md`.
