@@ -87,3 +87,9 @@ Claude zachował wcześniejsze zmiany w `97685fe`, scalił backendowe poprawki `
 Weryfikacja B14 po poprawce Claude’a ujawniła dodatkowy przypadek błędnej kolejności dat potwierdzeń — opis i wykonywany TODO są w `e3.md`. Do czasu poprawki nie prezentujemy liczby dni ze starego pola listy. Zestaw UI zwraca kod 0, ale ten jeden TODO ma nieudaną asercję; nie jest to pełne zaliczenie B14.
 
 Dodatkowa regresja B23: przy imiennikach `Łukasz Żak` i `łukasz żak` przejęta poprawka nie wykrywa kolizji wielkości polskich liter i zmienia cudzy wpis. Po odtworzeniu na bazie syntetycznej w lokalnym interfejsie zastąpiono samoobsługowe usuwanie ścieżką kontaktu w ustawieniach; bezpośrednie API nadal wymaga poprawki backendu. Test jest wykonywanym TODO, podobnie jak regresja kolejności B14. Szczegóły: `e5.md`.
+
+### Końcowa weryfikacja wznowienia
+
+Widok konta i ustawień sprawdzono w Chromium na syntetycznych danych w ciemnym motywie, na 1280 i 390 px, także dla superadministratora i bez JavaScriptu. Eksport jest w zwijanej sekcji ustawień; w miejscu usuwania jest tymczasowo kontakt w sprawie danych z powodu odtworzonego błędu B23. Poprawki są lokalne (`8317544`, `bfad524`, `3d68fcf`); nie wykonano wdrożenia.
+
+Na aktualnym kodzie przeszły `go test -race -count=1 ./...`, `go vet ./...`, testy Workera i `git diff --check`. Zestaw Chromium: 13 zaliczonych, 2 wykonywane i niezaliczone TODO (B14 kolejność potwierdzeń oraz B23 polskie litery imienników). Kod wyjścia test runnera dla TODO wynosi 0 i nie oznacza usunięcia tych błędów. Bezpośrednie API anonimizacji nadal wymaga poprawki backendu; UI samoobsługowego usunięcia pozostaje wyłączone.
