@@ -279,3 +279,12 @@ input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
 [data-announcements], [data-ann-list] { min-width: 0; overflow-wrap: anywhere; }
 [data-members-form][hidden], [data-import-form][hidden], [data-invite-form][hidden], [data-mail-test-form][hidden] { display: none; }
 [data-members-result] { min-width: 0; overflow-wrap: anywhere; }
+
+.account-heading { justify-content: space-between; }
+.account-settings { border-top: 1px solid var(--line); padding-top: 18px; }
+.account-settings > summary, .account-settings-option > summary { cursor: pointer; font-weight: 650; }
+.account-settings-content, .account-settings-option-content { margin-top: 16px; }
+[data-account-overview][hidden], [data-account-settings][hidden], [data-delete-account][hidden], [data-tenant-change][hidden] { display: none; }
+
+.account-settings-page { border: 0; padding: 0; }
+[data-account-settings-summary][hidden] { display: none; }

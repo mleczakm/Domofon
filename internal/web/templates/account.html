@@ -1,15 +1,8 @@
 {{define "head"}}<script src="/static/account.js" defer></script>{{end}}
 {{define "content"}}
-<div class="row"><h1>Twoje konto</h1><a class="btn" href="/konto/haslo" style="margin-left:auto">Zmień hasło</a></div>
+<div class="row account-heading"><h1 data-account-heading>Twoje konto</h1><a class="btn" data-account-navigation href="/konto?lista=1&amp;ustawienia=1#ustawienia-konta">Ustawienia konta</a></div>
 <p class="muted">{{.User.FullName}} · {{.User.Email}}{{if .User.IsSuperadmin}} · <span class="pill brand">superadministrator</span>{{end}}</p>
-<section class="card stack"><h2>Twoje dane</h2><p>Eksport obejmuje dane konta, członkostwa, własne sprawy i wpisy, ostatnie 500 powiadomień oraz urządzenia bez kluczy push. Plik może zawierać prywatne informacje.</p><div><a class="btn" href="/konto/dane">Pobierz moje dane (JSON)</a></div><p>Sprawy i wpisy pozostają w historii wspólnoty po anonimizacji konta.</p></section>
-<section class="card stack" id="usun-konto" data-delete-account hidden><h2>Usuń konto</h2>
-<p>Konto zostanie zanonimizowane: imię, nazwisko i adres e-mail znikną, a Twoje sprawy i wpisy zostaną w historii wspólnoty jako „Usunięty użytkownik”. Tego nie da się cofnąć.</p>
-<form class="stack" data-delete-form novalidate>{{template "csrf" .CSRF}}
-<div class="field"><label for="del-password">Aktualne hasło</label><input id="del-password" name="password" type="password" autocomplete="current-password" required></div>
-<div class="row"><button class="btn" type="submit" data-delete-check>Sprawdź skutki</button></div>
-<div data-delete-result role="status" aria-live="polite"></div>
-<div data-delete-confirm hidden><label class="check"><input type="checkbox" data-delete-ack>Rozumiem, że usunięcia konta nie da się cofnąć</label><button class="btn danger" type="button" data-delete-go disabled>Usuń moje konto</button></div></form></section>
+<div class="stack" data-account-overview>
 <h2>Twoje wspólnoty</h2>
 {{if .Data.Rows}}
 <div class="stack">
@@ -50,4 +43,18 @@
 <p class="hint">Potem w panelu wspólnoty uzupełnij listę lokali i przekaż adres mieszkańcom. Gdy pierwsza osoba się zarejestruje, zaakceptuj ją i nadaj uprawnienia administratora.</p>
 </form>
 {{end}}
+</div>
+<details class="account-settings" id="ustawienia-konta" data-account-settings>
+<summary data-account-settings-summary>Ustawienia konta</summary>
+<div class="stack account-settings-content">
+<section class="card stack"><h2>Bezpieczeństwo</h2><p class="muted">Zarządzaj hasłem do swojego konta.</p><div><a class="btn" href="/konto/haslo">Zmień hasło</a></div></section>
+<details class="card account-settings-option"><summary>Twoje dane</summary><div class="stack account-settings-option-content"><p>Eksport obejmuje dane konta, członkostwa, własne sprawy i wpisy, ostatnie 500 powiadomień oraz urządzenia bez kluczy push. Plik może zawierać prywatne informacje.</p><div><a class="btn" href="/konto/dane">Pobierz moje dane (JSON)</a></div></div></details>
+{{if not .User.IsSuperadmin}}<details class="card account-settings-option" id="usun-konto" data-delete-account hidden><summary>Usuń konto</summary><div class="stack account-settings-option-content">
+<p>Konto zostanie zanonimizowane: imię, nazwisko i adres e-mail znikną, a Twoje sprawy i wpisy zostaną w historii wspólnoty jako „Usunięty użytkownik”. Tego nie da się cofnąć.</p>
+<form class="stack" data-delete-form novalidate>{{template "csrf" .CSRF}}
+<div class="field"><label for="del-password">Aktualne hasło</label><input id="del-password" name="password" type="password" autocomplete="current-password" required></div>
+<div class="row"><button class="btn" type="submit" data-delete-check>Sprawdź skutki</button></div>
+<div data-delete-result role="status" aria-live="polite"></div>
+<div data-delete-confirm hidden><label class="check"><input type="checkbox" data-delete-ack>Rozumiem, że usunięcia konta nie da się cofnąć</label><button class="btn danger" type="button" data-delete-go disabled>Usuń moje konto</button></div></form></div></details>{{end}}
+</div></details>
 {{end}}

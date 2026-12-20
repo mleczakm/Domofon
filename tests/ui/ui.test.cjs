@@ -62,7 +62,21 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await contactNoJS.close();
     const initial=await browser.newPage(); await login(initial,'jan@example.com');
     await initial.goto(url+'/konto?lista=1');
+    assert.ok(await initial.getByRole('heading',{name:'Twoje wspólnoty'}).isVisible());
+    assert.equal(await initial.getByRole('link',{name:'Pobierz moje dane (JSON)'}).count(),0);
+    assert.ok(await initial.getByLabel('Aktualne hasło').isHidden());
+    await initial.getByRole('link',{name:'Ustawienia konta'}).click();
+    assert.ok(await initial.getByRole('heading',{name:'Ustawienia konta'}).isVisible());
+    assert.equal(await initial.getByRole('heading',{name:'Twoje wspólnoty'}).count(),0);
+    if(process.env.DOMOFON_UI_SCREENSHOTS){
+      fs.mkdirSync(process.env.DOMOFON_UI_SCREENSHOTS,{recursive:true});
+      await initial.setViewportSize({width:390,height:844}); await initial.emulateMedia({colorScheme:'dark'});
+      await noOverflow(initial); await initial.screenshot({path:path.join(process.env.DOMOFON_UI_SCREENSHOTS,'ustawienia-mieszkanca.png'),fullPage:true});
+      await initial.setViewportSize({width:1280,height:720}); await initial.emulateMedia({colorScheme:'light'});
+    }
+    await initial.getByText('Twoje dane',{exact:true}).click();
     assert.ok(await initial.getByRole('link',{name:'Pobierz moje dane (JSON)'}).isVisible());
+    assert.ok(await initial.getByLabel('Aktualne hasło').isHidden());
     const exported=await initial.request.get(url+'/konto/dane');
     assert.equal(exported.status(),200);
     const exportedData=await exported.json();
@@ -753,8 +767,11 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
       try {
         await login(page,'tomasz@example.com');
         await page.goto(url+'/konto?lista=1');
+        assert.ok(await page.getByLabel('Aktualne hasło').isHidden());
+        await page.getByRole('link',{name:'Ustawienia konta'}).click();
         const box=page.locator('[data-delete-account]');
         await box.waitFor();
+        await box.locator('summary').click();
         await box.getByLabel('Aktualne hasło').fill('zle-haslo');
         await box.getByRole('button',{name:'Sprawdź skutki'}).click();
         await box.getByText('Podaj swoje aktualne hasło.').waitFor();
@@ -764,11 +781,45 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         const go=box.getByRole('button',{name:'Usuń moje konto'});
         assert.equal(await go.isDisabled(),true);
         await box.getByLabel('Rozumiem',{exact:false}).check();
+        await box.getByLabel('Aktualne hasło').fill('inne-haslo');
+        assert.ok(await box.locator('[data-delete-confirm]').isHidden());
+        await box.getByLabel('Aktualne hasło').fill('domofon-dev-haslo');
+        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
+        await box.getByText('nie da się go odzyskać',{exact:false}).waitFor();
+        assert.equal(await go.isDisabled(),true);
+        await box.getByLabel('Rozumiem',{exact:false}).check();
         await go.click();
         await page.waitForURL(url+'/');
         await login(page,'tomasz@example.com');
         assert.match(page.url(),/logowanie/,'zanonimizowane konto nie może się zalogować');
       } finally { await page.close(); }
+    });
+    await t.test('Konto: ustawienia danych nie zasłaniają wspólnot, także u superadministratora', async () => {
+      execFileSync('python3',['-c',"import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.execute(\"UPDATE users SET is_superadmin=1 WHERE email='admin@example.com'\"); db.commit()",env.DATABASE_PATH]);
+      const page=await browser.newPage({storageState:adminState,viewport:{width:1280,height:850},colorScheme:'dark'});
+      try {
+        await page.goto(url+'/konto?lista=1');
+        assert.ok(await page.getByRole('heading',{name:'Wszystkie wspólnoty'}).isVisible());
+        assert.equal(await page.getByRole('link',{name:'Pobierz moje dane (JSON)'}).count(),0);
+        assert.equal(await page.locator('[data-delete-account]').count(),0);
+        await noOverflow(page);
+        if(process.env.DOMOFON_UI_SCREENSHOTS){fs.mkdirSync(process.env.DOMOFON_UI_SCREENSHOTS,{recursive:true}); await page.screenshot({path:path.join(process.env.DOMOFON_UI_SCREENSHOTS,'konto-desktop.png'),fullPage:true});}
+        await page.getByRole('link',{name:'Ustawienia konta'}).click();
+        assert.ok(await page.getByRole('heading',{name:'Ustawienia konta'}).isVisible());
+        assert.equal(await page.getByRole('heading',{name:'Wszystkie wspólnoty'}).count(),0);
+        assert.equal(await page.locator('[data-delete-account]').count(),0);
+        await page.setViewportSize({width:390,height:844}); await noOverflow(page);
+        if(process.env.DOMOFON_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.DOMOFON_UI_SCREENSHOTS,'ustawienia-mobile.png'),fullPage:true});
+        await page.getByRole('link',{name:'Wróć do konta'}).click();
+        assert.ok(await page.getByRole('heading',{name:'Wszystkie wspólnoty'}).isVisible());
+      } finally { await page.close(); }
+      const nojs=await browser.newPage({storageState:adminState,javaScriptEnabled:false});
+      try {
+        await nojs.goto(url+'/konto?lista=1&ustawienia=1#ustawienia-konta');
+        await nojs.locator('[data-account-settings] > summary').click();
+        await nojs.getByText('Twoje dane',{exact:true}).click();
+        assert.ok(await nojs.getByRole('link',{name:'Pobierz moje dane (JSON)'}).isVisible());
+      } finally { await nojs.close(); }
     });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }
 });
