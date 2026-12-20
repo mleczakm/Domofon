@@ -11,6 +11,6 @@
 <p class="muted">{{if .Pinned}}Przypięte · {{end}}{{if .PublishedAt.IsZero}}Szkic{{else}}{{human .PublishedAt}}{{end}}{{if not .EditedAt.IsZero}} · edytowane{{end}}{{if eq .State "archived"}} · archiwalne{{end}}</p>
 <div style="white-space:pre-wrap">{{.Body}}</div>
 </article>
-{{else}}<div class="card empty">Brak ogłoszeń.</div>{{end}}
+{{else}}<div class="card empty empty-state"><h2>Brak ogłoszeń</h2><p>Gdy administrator wspólnoty coś ogłosi — np. przerwę w dostawie wody — zobaczysz to tutaj.</p></div>{{end}}
 </div>
 {{end}}

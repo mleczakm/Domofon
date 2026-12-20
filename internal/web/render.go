@@ -163,6 +163,7 @@ type View struct {
 	// for search engines and link previews
 	Description, Canonical string
 	Index                  bool   // only public pages of Domofon itself may be indexed
+	Task                   bool   // a page with one task (sign-in, new password, sign-up): no distracting links in the header
 	Asset                  string // release, appended to style and script addresses so a deploy refreshes them
 	Events                 string // live updates stream of the community, for approved members
 	Issue                  int64  // number of the issue shown, for live timeline refresh
@@ -197,12 +198,15 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, title string, data
 	return v
 }
 
+var taskPages = map[string]bool{"login.html": true, "reset_request.html": true, "reset.html": true, "register.html": true}
+
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, v View) {
 	tpl, ok := s.tpl.pages[page]
 	if !ok {
 		http.Error(w, "missing template "+page, http.StatusInternalServerError)
 		return
 	}
+	v.Task = taskPages[page]
 	var buf bytes.Buffer
 	if err := tpl.ExecuteTemplate(&buf, "base", v); err != nil {
 		s.Log.Error("render", "page", page, "err", err)

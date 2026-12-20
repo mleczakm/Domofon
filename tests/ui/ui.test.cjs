@@ -44,11 +44,19 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
       await route.fulfill({status:contactRequests===1?422:200,headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:JSON.stringify(contactRequests===1?{errors:[{field:'email',message:'Sprawdź adres e-mail.'}]}:{ok:true})});
     });
     await contact.goto(url+'/');
+    // nothing filled in: errors in a summary and next to the fields, nothing is sent
+    await contact.locator('#contact-form button[type=submit]').click();
+    await contact.locator('[data-contact-summary]').waitFor();
+    assert.equal(await contact.locator('[data-contact-summary] li').count(),3);
+    assert.equal(await contact.locator('#c-msg').getAttribute('aria-invalid'),'true');
+    assert.ok(await contact.locator('[data-contact-summary]').evaluate(e=>e===document.activeElement));
+    assert.equal(contactRequests,0);
+    assert.equal(await contact.locator('[data-contact-success]').isVisible(),false);
     await contact.locator('#c-name').fill('Testowy Użytkownik');
     await contact.locator('#c-email').fill('test@example.com');
     await contact.locator('#c-msg').fill('Testowa wiadomość kontaktowa');
     await contact.locator('#contact-form button[type=submit]').click();
-    await contact.locator('[data-contact-error]').waitFor();
+    await contact.locator('[data-contact-summary]').getByText('Sprawdź adres e-mail.').waitFor();
     assert.equal(await contact.locator('#c-email').getAttribute('aria-invalid'),'true');
     assert.equal(await contact.locator('#c-email-error').innerText(),'Sprawdź adres e-mail.');
     assert.equal(await contact.locator('#c-msg').inputValue(),'Testowa wiadomość kontaktowa');
@@ -271,10 +279,12 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.ok(await jan.getByText('Wiadomość zaplanowana.',{exact:false}).isVisible());
     assert.equal(await jan.getByText('Do tego czasu sąsiedzi mogą ją poprzeć',{exact:false}).count(),0);
     assert.ok(await jan.getByRole('button',{name:'Wyślij teraz'}).isVisible());
-    assert.ok(await jan.getByRole('button',{name:'Wycofaj',exact:true}).isVisible());
+    assert.ok(await jan.locator('summary',{hasText:'Wycofaj'}).isVisible());
     assert.equal(await jan.getByRole('button',{name:'Popieram',exact:true}).count(),0);
     assert.ok(await jan.getByText('Prywatną wiadomość możesz wysłać wcześniej albo wycofać.').isVisible());
-    await jan.getByRole('button',{name:'Wycofaj',exact:true}).click();
+    await jan.locator('summary',{hasText:'Wycofaj'}).click();
+    assert.ok(await jan.getByText('Nie zostanie wysłana do zarządcy',{exact:false}).isVisible());
+    await jan.getByRole('button',{name:'Tak, wycofaj wiadomość'}).click();
     assert.ok(await jan.getByText('Wycofana, nie wysłano').isVisible());
     await jan.goto(url+'/slowackiego2/sprawy/nowa');
     await jan.locator('#title').fill('Test wysyłki natychmiastowej');

@@ -1,10 +1,11 @@
+{{define "head"}}<script src="/static/auth.js?v={{.Asset}}" defer></script>{{end}}
 {{define "content"}}
 <section class="card narrow stack">
 <h1>Nowe hasło</h1>
 <p>Podaj adres e-mail konta. Wyślemy link do ustawienia nowego hasła.</p>
 <form method="post" action="/haslo" class="stack">{{template "csrf" .CSRF}}
 <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required></div>
-<button class="btn primary big" type="submit">Wyślij link</button>
+<button class="btn primary big" type="submit" data-busy-text="Wysyłanie…">Wyślij link</button>
 </form>
 </section>
 {{end}}

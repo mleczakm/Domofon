@@ -1,13 +1,23 @@
+{{define "head"}}<script src="/static/auth.js?v={{.Asset}}" defer></script>{{end}}
 {{define "content"}}
-<section class="card narrow stack">
+<section class="card narrow stack auth">
 <h1>Zaloguj się</h1>
-{{if .Data.Error}}<p class="error" role="alert">{{.Data.Error}}</p>{{end}}
+{{with .Data.Community}}<p class="auth-context">Logujesz się do Domofonu wspólnoty <b>{{.Name}}</b>{{if .Address}}, {{.Address}}{{end}}.</p>
+{{else}}<p class="auth-context">Jedno konto działa we wszystkich wspólnotach, do których należysz.</p>{{end}}
+{{if .Data.Error}}<div class="error-summary" id="login-error" role="alert" tabindex="-1" data-focus-on-load><h2>Nie udało się zalogować</h2><p>{{.Data.Error}}</p></div>{{end}}
 <form method="post" action="/logowanie" class="stack">
 {{template "csrf" .CSRF}}<input type="hidden" name="dalej" value="{{.Data.Next}}">
-<div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required value="{{.Data.Email}}"></div>
-<div class="field"><label for="password">Hasło</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-<button class="btn primary big" type="submit">Zaloguj się</button>
+<div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" spellcheck="false" required value="{{.Data.Email}}"{{if .Data.Error}} aria-describedby="login-error"{{end}}></div>
+<div class="field"><label for="password">Hasło</label><div class="reveal-wrap"><input id="password" name="password" type="password" autocomplete="current-password" required data-reveal{{if .Data.Error}} aria-describedby="login-error"{{end}}></div></div>
+<button class="btn primary big" type="submit" data-busy-text="Logowanie…">Zaloguj się</button>
 </form>
-<p class="muted"><a href="/haslo">Nie pamiętasz hasła?</a> Konto zakładasz na stronie swojej wspólnoty, np. domofon.mleczki.pl/nazwa-ulicy.</p>
+<details class="auth-help"><summary>Nie możesz się zalogować?</summary>
+<ul>
+<li><a href="/haslo">Ustaw nowe hasło</a> — wyślemy link na adres konta.</li>
+<li>Nie przyszedł e-mail z potwierdzeniem? Sprawdź folder „Spam” lub „Oferty”. Wiadomość przychodzi z adresu sprawy@domofon.mleczki.pl.</li>
+<li>Konto jest, ale strona pisze, że czeka na akceptację? Administrator wspólnoty musi je aktywować — dostaniesz e-mail, gdy to zrobi.</li>
+</ul></details>
+<div class="auth-join"><h2>Masz zaproszenie? Pierwszy raz tutaj?</h2>
+<p>Konto zakładasz na stronie swojej wspólnoty{{with .Data.Community}}: <a href="/{{.Slug}}/rejestracja">załóż konto we wspólnocie {{.Name}}</a>{{else}} — adres w rodzaju domofon.mleczki.pl/nazwa-ulicy jest w zaproszeniu od administratora albo na plakacie z kodem QR na klatce{{end}}. <a href="/#faq-dolacz">Jak dołączyć?</a></p></div>
 </section>
 {{end}}

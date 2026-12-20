@@ -1,4 +1,4 @@
-{{define "head"}}{{if .Turnstile}}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{{end}}{{end}}
+{{define "head"}}{{if .Turnstile}}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><script src="/static/auth.js?v={{.Asset}}" defer></script>{{end}}{{end}}
 {{define "content"}}
 <section class="card narrow stack">
 <div class="stack" style="gap:6px">
@@ -29,12 +29,12 @@
 {{with .Data.Errors.role}}<span class="error">{{.}}</span>{{end}}
 </fieldset>
 {{if not .Data.Joining}}
-<div class="field"><label for="password">Hasło</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="pw-hint{{with .Data.Errors.password}} password-err{{end}}"{{with .Data.Errors.password}} aria-invalid="true"{{end}}><span class="hint" id="pw-hint">Co najmniej 12 znaków.</span>{{with .Data.Errors.password}}<span class="error" id="password-err">{{.}}</span>{{end}}</div>
+<div class="field"><label for="password">Hasło</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required data-reveal aria-describedby="pw-hint{{with .Data.Errors.password}} password-err{{end}}"{{with .Data.Errors.password}} aria-invalid="true"{{end}}><span class="hint" id="pw-hint">Co najmniej 12 znaków.</span>{{with .Data.Errors.password}}<span class="error" id="password-err">{{.}}</span>{{end}}</div>
 {{end}}
 <label class="check"><input type="checkbox" name="consent" value="1" required><span>Akceptuję <a href="/polityka-prywatnosci">politykę prywatności</a>. Wiem, że imię, pierwsza litera nazwiska i numer lokalu będą widoczne dla sąsiadów przy moich sprawach, a zarządca dostanie moje imię, nazwisko i numer lokalu w wiadomościach o moich sprawach.</span></label>
 {{with .Data.Errors.consent}}<span class="error">{{.}}</span>{{end}}
 {{if .Turnstile}}<div class="cf-turnstile" data-sitekey="{{.Turnstile}}" data-language="pl"></div>{{with .Data.Errors.turnstile}}<span class="error">{{.}}</span>{{end}}{{end}}
-<button class="btn primary big" type="submit">{{if .Data.Joining}}Wyślij zgłoszenie{{else}}Załóż konto{{end}}</button>
+<button class="btn primary big" type="submit" data-busy-text="Wysyłanie…">{{if .Data.Joining}}Wyślij zgłoszenie{{else}}Załóż konto{{end}}</button>
 </form>
 {{if not .Data.Joining}}<p class="muted">Masz już konto w innej wspólnocie? <a href="/logowanie?dalej=/{{.Tenant.Slug}}/rejestracja">Zaloguj się</a> i dołącz.</p>{{end}}
 </section>
