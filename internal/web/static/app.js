@@ -2,6 +2,7 @@
 (function () {
   "use strict";
   var root = document.documentElement;
+  document.querySelectorAll('[data-ann-link]').forEach(function (link) { link.hidden = false; });
   document.querySelectorAll("details.account-menu").forEach(function (menu) {
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); } });
     document.addEventListener("click", function (e) { if (!menu.contains(e.target)) menu.open = false; });

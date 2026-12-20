@@ -19,6 +19,9 @@
           if (section.querySelector('[data-from]').value) params.set('from', section.querySelector('[data-from]').value);
           if (section.querySelector('[data-to]').value) params.set('to', section.querySelector('[data-to]').value);
         }
+        if (params.has('from') && params.has('to') && params.get('from') > params.get('to')) {
+          result.textContent = 'Data końcowa nie może być wcześniejsza od początkowej.'; return;
+        }
         const endpoint = section.dataset.adminInfo + (params.size ? '?' + params : '');
         const response = await fetch(endpoint, {headers: {'Accept': 'application/json'}});
         if (!response.ok) throw new Error('request failed');
@@ -30,7 +33,7 @@
           data.steps.forEach(step => line(list, 'li', `${step.done ? 'Gotowe' : 'Do zrobienia'}: ${step.title}${step.required ? ' (wymagane)' : ' (opcjonalne)'}. ${step.hint}`));
         } else if (section.dataset.kind === 'statistics') {
           const m = data.metrics;
-          line(result, 'p', `Sprawy wspólne: ${m.issues}. Pominięto prywatne: ${m.excluded.private}; bez potwierdzonej wysyłki w pomiarach czasu: ${m.excluded.not_delivered}.`);
+          line(result, 'p', `Sprawy wspólne: ${m.issues}. Sprawy prywatne nie są uwzględniane. Bez potwierdzonej wysyłki w pomiarach czasu: ${m.excluded.not_delivered}.`);
           const table = document.createElement('table');
           table.className = 't';
           const head = document.createElement('thead');
@@ -39,15 +42,52 @@
           head.append(headerRow); table.append(head);
           const body = document.createElement('tbody');
           const addRow = (label, count, median) => { const row = document.createElement('tr'); const name = line(row, 'th', label); name.scope = 'row'; line(row, 'td', count); line(row, 'td', median); body.append(row); };
-          const measure = (label, v) => addRow(label, `${v.n} / ${v.denominator}`, v.suppressed ? 'Ukryta: zbyt mała grupa' : v.median_hours == null ? 'Brak danych' : `${v.median_hours.toLocaleString('pl-PL')} godz.`);
+          const measure = (label, v) => addRow(label, v.suppressed ? 'Ukryta: zbyt mała grupa' : `${v.n} / ${v.denominator}`, v.suppressed ? 'Ukryta: zbyt mała grupa' : v.median_hours == null ? 'Brak danych' : `${v.median_hours.toLocaleString('pl-PL')} godz.`);
           measure('Pierwsza odpowiedź', m.first_reply);
           measure('Rozwiązanie', m.resolution);
           addRow(`Bez odpowiedzi po ${m.unanswered.threshold_days} dniach`, `${m.unanswered.n} / ${m.unanswered.denominator}`, '—');
           table.append(body); const wrapper = document.createElement('div'); wrapper.className = 'tablebox'; wrapper.append(table); result.append(wrapper);
           const categories = line(result, 'ul', '');
-          m.categories.forEach(c => line(categories, 'li', `${c.category}: ${c.issues} spraw, powtarzające się: ${c.suppressed ? 'ukryte' : c.repeats}`));
-          params.set('format', 'csv');
-          const link = line(result, 'a', 'Pobierz dane zagregowane (CSV)'); link.href = section.dataset.adminInfo + '?' + params;
+          m.categories.forEach(c => line(categories, 'li', c.suppressed ? `${c.category}: dane ukryte z powodu małej grupy` : `${c.category}: ${c.issues} spraw, powtarzające się: ${c.repeats}`));
+          if (m.categories.some(category => category.suppressed) || m.first_reply.suppressed || m.resolution.suppressed) {
+            line(result, 'p', 'Eksport CSV jest niedostępny dla tego okresu, ponieważ zawierałby liczebność małej grupy.');
+          } else {
+            params.set('format', 'csv');
+            const link = line(result, 'a', 'Pobierz dane zagregowane (CSV)'); link.href = section.dataset.adminInfo + '?' + params;
+          }
+          if (params.has('from') && params.has('to')) {
+            const from = new Date(params.get('from') + 'T00:00:00Z');
+            const to = new Date(params.get('to') + 'T00:00:00Z');
+            const day = 86400000;
+            const length = Math.round((to - from) / day) + 1;
+            const previousFrom = new Date(from.getTime() - length * day).toISOString().slice(0, 10);
+            const previousTo = new Date(from.getTime() - day).toISOString().slice(0, 10);
+            const comparison = line(result, 'section', '');
+            line(comparison, 'h3', 'Porównanie z poprzednim okresem');
+            line(comparison, 'p', `Poprzedni okres: ${previousFrom} – ${previousTo}. Oba okresy mają tyle samo dni kalendarzowych.`);
+            const status = line(comparison, 'p', 'Pobieranie porównania…');
+            try {
+              const query = new URLSearchParams({from: previousFrom, to: previousTo});
+              const previousResponse = await fetch(section.dataset.adminInfo + '?' + query, {headers: {'Accept': 'application/json'}});
+              if (!previousResponse.ok) throw new Error('comparison failed');
+              const previous = (await previousResponse.json()).metrics;
+              status.remove();
+              const comparisonTable = document.createElement('table'); comparisonTable.className = 't';
+              const caption = document.createElement('caption'); caption.textContent = 'Mediana i liczebność próby: bieżący i poprzedni okres'; comparisonTable.append(caption);
+              const head = document.createElement('thead'); const heading = document.createElement('tr');
+              ['Miara', 'Bieżący okres', 'Poprzedni okres'].forEach(label => { const th = line(heading, 'th', label); th.scope = 'col'; });
+              head.append(heading); comparisonTable.append(head);
+              const tbody = document.createElement('tbody');
+              const label = v => v.suppressed ? 'Ukryta: zbyt mała grupa' : v.median_hours == null ? `Brak danych (${v.n}/${v.denominator})` : `${v.median_hours.toLocaleString('pl-PL')} godz. (${v.n}/${v.denominator})`;
+              [['Pierwsza odpowiedź', m.first_reply, previous.first_reply], ['Rozwiązanie', m.resolution, previous.resolution]].forEach(([name, current, old]) => {
+                const row = document.createElement('tr'); const th = line(row, 'th', name); th.scope = 'row'; line(row, 'td', label(current)); line(row, 'td', label(old)); tbody.append(row);
+              });
+              comparisonTable.append(tbody); const box = document.createElement('div'); box.className = 'tablebox'; box.append(comparisonTable); comparison.append(box);
+            } catch (_) { status.textContent = 'Nie udało się pobrać poprzedniego okresu.'; }
+          } else {
+            line(result, 'p', 'Aby porównać z poprzednim okresem, wybierz obie daty.');
+          }
+
         } else {
           const list = line(result, 'ul', '');
           data.checks.forEach(check => line(list, 'li', `${check.ok ? 'OK' : 'Wymaga uwagi'}: ${check.detail}`));

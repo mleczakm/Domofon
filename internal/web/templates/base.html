@@ -22,6 +22,7 @@
 <nav class="nav tenant-nav" aria-label="Menu">
 <a href="/{{.Tenant.Slug}}/"{{if eq .Nav "issues"}} aria-current="page"{{end}}>Sprawy</a>
 <a href="/{{.Tenant.Slug}}/ustawienia"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Ustawienia</a>
+{{if .Member}}<a href="/{{.Tenant.Slug}}/#ogloszenia" data-ann-link hidden>Ogłoszenia</a>{{end}}
 {{if .Admin}}<a href="/{{.Tenant.Slug}}/admin"{{if eq .Nav "admin"}} aria-current="page"{{end}}>Panel admina</a>{{end}}
 </nav>
 {{end}}{{end}}
@@ -31,7 +32,7 @@
 <span class="live">Na żywo</span>
 <a class="bellbtn" href="/{{.Tenant.Slug}}/powiadomienia" aria-label="Powiadomienia: {{.Unread}} nowe">{{template "bellicon"}}<span class="badge" data-unread{{if lt .Unread 1}} hidden{{end}}>{{.Unread}}</span></a>
 {{end}}{{end}}
-<details class="account-menu"><summary class="avatar" aria-label="Menu konta: {{.User.FullName}}">{{initials .User}}</summary><div class="account-dropdown"><a href="/konto?lista=1">Wspólnoty</a><a href="/konto/haslo">Zmień hasło</a>{{if .Tenant}}{{if or .Admin (and .Member .Member.Approved)}}<a href="/{{.Tenant.Slug}}/ustawienia">Ustawienia</a>{{if .Admin}}<a href="/{{.Tenant.Slug}}/admin">Panel administratora</a>{{end}}{{end}}{{end}}<form method="post" action="/wyloguj" data-logout><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="linkbtn" type="submit">Wyloguj</button></form></div></details>
+<details class="account-menu"><summary class="avatar" aria-label="Menu konta: {{.User.FullName}}">{{initials .User}}</summary><div class="account-dropdown"><a href="/konto?lista=1">Wspólnoty</a><a href="/konto/haslo">Zmień hasło</a>{{if .Tenant}}{{if or .Admin (and .Member .Member.Approved)}}<a href="/{{.Tenant.Slug}}/ustawienia">Ustawienia</a>{{if .Member}}<a href="/{{.Tenant.Slug}}/#ogloszenia" data-ann-link hidden>Ogłoszenia</a>{{end}}{{if .Admin}}<a href="/{{.Tenant.Slug}}/admin">Panel administratora</a>{{end}}{{end}}{{end}}<form method="post" action="/wyloguj" data-logout><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="linkbtn" type="submit">Wyloguj</button></form></div></details>
 {{else}}
 <a href="/logowanie{{if .Tenant}}?dalej=/{{.Tenant.Slug}}/{{end}}">Zaloguj się</a>
 {{end}}

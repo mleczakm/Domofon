@@ -20,11 +20,45 @@
     const button = form.querySelector('button'); button.disabled = true;
     result.textContent = 'Tworzenie zaproszenia…';
     try {
-      const data = await request(endpoint, {method: 'POST', body: new FormData(form)});
+      const body = new FormData(form);
+      const posterAllowed = !String(body.get('email') || '').trim() && !String(body.get('unit') || '').trim();
+      const data = await request(endpoint, {method: 'POST', body});
       result.replaceChildren();
       put(result, 'p', 'Zaproszenie utworzone. Skopiuj link teraz — nie będzie ponownie dostępny.');
       const input = document.createElement('input'); input.type = 'text'; input.readOnly = true; input.value = data.url; input.setAttribute('aria-label', 'Link zaproszenia'); result.append(input);
       put(result, 'p', 'Ważne do: ' + new Date(data.expires_at).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw'}));
+      if (posterAllowed) {
+        try {
+          const qr = qrcode(0, 'M'); qr.addData(data.url); qr.make();
+          const modules = qr.getModuleCount(); const quiet = 4;
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', `0 0 ${modules + quiet * 2} ${modules + quiet * 2}`);
+          svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Kod QR do rejestracji');
+          svg.setAttribute('class', 'invitation-qr');
+          const background = document.createElementNS(svg.namespaceURI, 'rect');
+          background.setAttribute('width', '100%'); background.setAttribute('height', '100%'); background.setAttribute('fill', '#fff'); svg.append(background);
+          let path = '';
+          for (let y = 0; y < modules; y++) for (let x = 0; x < modules; x++) if (qr.isDark(y, x)) path += `M${x + quiet},${y + quiet}h1v1h-1z`;
+          const pixels = document.createElementNS(svg.namespaceURI, 'path'); pixels.setAttribute('d', path); pixels.setAttribute('fill', '#000'); svg.append(pixels);
+          const preview = document.createElement('div'); preview.className = 'invitation-qr-preview'; preview.append(svg); result.append(preview);
+          const print = put(result, 'button', 'Drukuj plakat zaproszenia'); print.type = 'button'; print.className = 'btn';
+          print.addEventListener('click', () => {
+            const poster = document.createElement('section'); poster.className = 'invitation-poster-print';
+            put(poster, 'h1', 'Dołącz do Domofonu');
+            put(poster, 'p', section.dataset.community);
+            poster.append(svg.cloneNode(true));
+            put(poster, 'p', 'Zeskanuj kod lub wpisz adres:');
+            put(poster, 'p', data.url).className = 'invitation-print-url';
+            put(poster, 'p', 'Po rejestracji dostęp do wspólnoty zatwierdza administrator.');
+            put(poster, 'p', 'Zaproszenie jest ważne do ' + new Date(data.expires_at).toLocaleDateString('pl-PL', {timeZone: 'Europe/Warsaw'}) + '.');
+            document.body.append(poster); document.body.classList.add('invitation-printing');
+            const cleanup = () => { document.body.classList.remove('invitation-printing'); poster.remove(); };
+            window.addEventListener('afterprint', cleanup, {once: true});
+            try { window.print(); } catch (_) { window.removeEventListener('afterprint', cleanup); cleanup(); }
+          });
+        } catch (_) { put(result, 'p', 'Nie udało się przygotować kodu QR. Nadal możesz skopiować link.'); }
+      }
+
     } catch (error) { result.textContent = error.message; }
     finally { button.disabled = false; }
   });
