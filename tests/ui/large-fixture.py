@@ -26,3 +26,6 @@ with sqlite3.connect(sys.argv[1]) as db:
     for mid, subject, body, restricted in [('<ui-unmatched@test>','Test nieprzypisany','Testowa treść odpowiedzi zarządcy.',0),('<ui-restricted@test>','Ukryty temat','Ukryta treść',1)]:
         db.execute("INSERT INTO inbound_mail (message_id,from_addr,subject,body,raw,tenant_id,status,note,received_at,restricted) VALUES (?,'zarzadca@example.com',?,?,?,?,'unmatched','Testowa weryfikacja','2024-01-01T00:00:00Z',?)", (mid, subject, body, b'From: zarzadca@example.com\r\n\r\nTest', tenant, restricted))
     db.execute("INSERT INTO outbox (tenant_id,to_addr,from_name,subject,body,message_id,status,next_attempt_at,created_at,kind) VALUES (?,'jan@example.com','Domofon','TAJNY TEMAT HISTORYCZNY','Test','<ui-old-notice@test>','sent','2024-01-01T00:00:00Z','2024-01-01T00:00:00Z','notice')", (tenant,))
+    private_issue, = db.execute('SELECT id FROM issues WHERE tenant_id = ? AND number = 3', (tenant,)).fetchone()
+    admin, = db.execute("SELECT id FROM users WHERE email = 'admin@example.com'").fetchone()
+    db.execute("INSERT INTO notifications (tenant_id,user_id,issue_id,kind,text,created_at) VALUES (?,?,?,'scheduled',?,'2024-01-01T00:00:00Z')", (tenant, admin, private_issue, 'HISTORYCZNE PRYWATNE POWIADOMIENIE #3'))

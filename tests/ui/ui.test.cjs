@@ -22,7 +22,7 @@ async function noOverflow(page) {
   const size = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   assert.ok(size[0] <= size[1], `overflow: ${size}`);
 }
-test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 120000}, async () => {
+test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 120000}, async (t) => {
   await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(18472, '127.0.0.1', () => probe.close(resolve)); });
   const binary = path.join(temp, 'domofon');
   execFileSync('go', ['build', '-o', binary, './cmd/domofon'], {cwd: repo, env});
@@ -265,5 +265,12 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await missing.goto(url+'/slowackiego2/sprawy/1');
     assert.ok(await missing.getByText('Nie skonfigurowano adresu zarządcy.',{exact:false}).isVisible());
     await missing.close();
+    await t.test('U02: historyczne powiadomienie nie ujawnia prywatnej sprawy administratorowi', {todo:'B02: backend nie filtruje historycznych powiadomień i licznika według aktualnej widoczności'}, async () => {
+      const history=await browser.newPage({storageState:adminState});
+      try {
+        await history.goto(url+'/slowackiego2/powiadomienia');
+        assert.equal(await history.getByText('HISTORYCZNE PRYWATNE POWIADOMIENIE #3').count(),0, 'administrator nie powinien zobaczyć treści ani numeru prywatnej sprawy');
+      } finally { await history.close(); }
+    });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }
 });
