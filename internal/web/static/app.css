@@ -578,6 +578,10 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 600; margin
 .split3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .split-card h3 { font-size: 21px; }
 .price-card { background: linear-gradient(180deg, color-mix(in srgb, var(--brand-soft) 60%, var(--surface)), var(--surface)); }
+.price { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.price b { font-family: var(--display); font-size: 44px; letter-spacing: -.03em; color: var(--brand-ink); }
+.price span { font-weight: 600; color: var(--ink-2); }
+.contact-direct { font-size: 16px; color: var(--ink-2); }
 .howto { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; color: var(--muted); }
 .howto b { color: var(--ink); }
 .steps li::after { color: color-mix(in srgb, var(--brand) 30%, transparent); }
