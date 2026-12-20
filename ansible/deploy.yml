@@ -41,10 +41,10 @@
   hosts: localhost
   gather_facts: false
   tasks:
-    - name: Cloudflare DNS records
-      ansible.builtin.import_tasks: tasks/cloudflare_dns.yml
-    - name: Route the domain in Cytrus
+    - name: Route the domain through Cytrus and Cloudflare
       ansible.builtin.import_tasks: tasks/cytrus.yml
+    - name: Cloudflare mail DNS records
+      ansible.builtin.import_tasks: tasks/cloudflare_dns.yml
     - name: Cloudflare Email Worker
       ansible.builtin.import_tasks: tasks/email_worker.yml
     - name: Cloudflare Email Routing

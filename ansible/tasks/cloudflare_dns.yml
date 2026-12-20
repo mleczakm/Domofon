@@ -1,15 +1,4 @@
 ---
-- name: Point the domain at Cytrus through the Cloudflare proxy
-  community.general.cloudflare_dns:
-    api_token: "{{ cloudflare_api_token }}"
-    zone: "{{ cloudflare_zone }}"
-    record: "{{ domofon_domain }}"
-    type: A
-    value: "{{ cytrus_host }}"
-    proxied: true
-    solo: true
-  no_log: true
-
 - name: Publish DMARC policy
   community.general.cloudflare_dns:
     api_token: "{{ cloudflare_api_token }}"

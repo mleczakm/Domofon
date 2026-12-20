@@ -1,4 +1,7 @@
 ---
+# Cytrus accepts a domain only when it resolves to the Cytrus address, which a proxied
+# Cloudflare record hides. So for a domain Cytrus does not know yet: DNS-only record first,
+# wait until it resolves, add the domain, then turn the Cloudflare proxy on.
 # mikr.us API: POST https://api.mikr.us/domain with srv and key lists the domains,
 # with port and domain added it routes the domain to that port.
 - name: Read domains routed by Cytrus
@@ -12,43 +15,82 @@
   register: cytrus_domains
   no_log: true
 
-- name: Route the domain to the application port
-  ansible.builtin.uri:
-    url: https://api.mikr.us/domain
-    method: POST
-    body_format: form-urlencoded
-    body:
-      srv: "{{ mikrus_srv }}"
-      key: "{{ cytrus_api_token }}"
-      port: "{{ domofon_port }}"
-      domain: "{{ domofon_domain }}"
-    return_content: true
-    status_code: [200, 201, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503]
-  register: cytrus_add
-  when: domofon_domain not in (cytrus_domains.json | map(attribute='name') | list)
-  changed_when: true
+- name: Check whether Cytrus knows the domain
+  ansible.builtin.set_fact:
+    cytrus_has_domain: "{{ domofon_domain in (cytrus_domains.json | map(attribute='name') | list) }}"
+
+- name: Point the domain at Cytrus (proxied once Cytrus knows it)
+  community.general.cloudflare_dns:
+    api_token: "{{ cloudflare_api_token }}"
+    zone: "{{ cloudflare_zone }}"
+    record: "{{ domofon_domain }}"
+    type: A
+    value: "{{ cytrus_host }}"
+    proxied: "{{ cytrus_has_domain | bool }}"
+    solo: true
   no_log: true
 
-- name: Show the answer of the mikr.us API
-  ansible.builtin.debug:
-    msg: "HTTP {{ cytrus_add.status | default('?') }}: {{ cytrus_add.json | default(cytrus_add.content | default('')) }}"
-  when: cytrus_add is not skipped
+- name: Add the domain to Cytrus
+  when: not (cytrus_has_domain | bool)
+  block:
+    - name: Wait until public DNS shows the Cytrus address
+      ansible.builtin.uri:
+        url: "https://cloudflare-dns.com/dns-query?name={{ domofon_domain }}&type=A"
+        headers:
+          Accept: application/dns-json
+        return_content: true
+      register: cytrus_dns
+      until: cytrus_host in (cytrus_dns.json.Answer | default([]) | map(attribute='data') | list)
+      retries: 20
+      delay: 15
 
-- name: Read domains routed by Cytrus again
-  ansible.builtin.uri:
-    url: https://api.mikr.us/domain
-    method: POST
-    body_format: form-urlencoded
-    body:
-      srv: "{{ mikrus_srv }}"
-      key: "{{ cytrus_api_token }}"
-  register: cytrus_domains_after
-  no_log: true
+    - name: Route the domain to the application port
+      ansible.builtin.uri:
+        url: https://api.mikr.us/domain
+        method: POST
+        body_format: form-urlencoded
+        body:
+          srv: "{{ mikrus_srv }}"
+          key: "{{ cytrus_api_token }}"
+          port: "{{ domofon_port }}"
+          domain: "{{ domofon_domain }}"
+        return_content: true
+        status_code: [200, 201, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503]
+      register: cytrus_add
+      changed_when: true
+      no_log: true
 
-- name: Require the domain in Cytrus
-  ansible.builtin.assert:
-    that:
-      - domofon_domain in (cytrus_domains_after.json | map(attribute='name') | list)
-    fail_msg: >-
-      {{ domofon_domain }} is not routed by Cytrus. Add it in the mikr.us panel (Cytrus) on port {{ domofon_port }}
-      and run the deploy again.
+    - name: Show the answer of the mikr.us API
+      ansible.builtin.debug:
+        msg: "HTTP {{ cytrus_add.status | default('?') }}: {{ cytrus_add.json | default(cytrus_add.content | default('')) }}"
+
+    - name: Read domains routed by Cytrus again
+      ansible.builtin.uri:
+        url: https://api.mikr.us/domain
+        method: POST
+        body_format: form-urlencoded
+        body:
+          srv: "{{ mikrus_srv }}"
+          key: "{{ cytrus_api_token }}"
+      register: cytrus_domains_after
+      no_log: true
+
+    - name: Require the domain in Cytrus
+      ansible.builtin.assert:
+        that:
+          - domofon_domain in (cytrus_domains_after.json | map(attribute='name') | list)
+        fail_msg: >-
+          {{ domofon_domain }} is not routed by Cytrus (see the API answer above). The A record now points
+          at {{ cytrus_host }} without the Cloudflare proxy: add the domain in the mikr.us panel (Cytrus) on
+          port {{ domofon_port }} and run the deploy again; it turns the proxy on.
+
+    - name: Turn the Cloudflare proxy on
+      community.general.cloudflare_dns:
+        api_token: "{{ cloudflare_api_token }}"
+        zone: "{{ cloudflare_zone }}"
+        record: "{{ domofon_domain }}"
+        type: A
+        value: "{{ cytrus_host }}"
+        proxied: true
+        solo: true
+      no_log: true
