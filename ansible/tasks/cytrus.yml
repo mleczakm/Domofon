@@ -40,7 +40,7 @@
           Accept: application/dns-json
         return_content: true
       register: cytrus_dns
-      until: cytrus_host in (cytrus_dns.json.Answer | default([]) | map(attribute='data') | list)
+      until: cytrus_host in ((cytrus_dns.content | default('{}') | from_json).Answer | default([]) | map(attribute='data') | list)
       retries: 20
       delay: 15
 
