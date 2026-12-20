@@ -125,7 +125,7 @@ read -rp "   SUPERADMIN_NAME (imię i nazwisko superadmina) [${current_name:-pom
 
 echo
 echo "== DKIM Outsidera (klucz publiczny, więc zmienne repozytorium, nie sekrety)"
-echo "   Panel Outsidera pokazuje rekord TXT, np. outsider._domainkey.domofon.mleczki.pl = \"v=DKIM1; k=rsa; p=...\"."
+echo "   Panel Outsidera pokazuje rekord TXT, np. x._domainkey.domofon.mleczki.pl = \"v=DKIM1; k=rsa; p=...\"."
 current_sel=$(gh variable get OUTSIDER_DKIM_SELECTOR --repo "$REPO" 2>/dev/null || true)
 read -rp "   Selektor (część przed ._domainkey) [${current_sel:-pomiń}]: " sel
 if [[ -n "$sel" ]]; then
