@@ -23,6 +23,6 @@
 - name: Remind about the missing DKIM key
   ansible.builtin.debug:
     msg: >-
-      dkim_selector/dkim_value are empty in ansible/group_vars/all.yml: copy the DKIM record from the Outsider panel,
-      otherwise mail from {{ mail_from }} may land in spam.
+      The repository variables OUTSIDER_DKIM_SELECTOR and OUTSIDER_DKIM_VALUE are empty: copy the DKIM record from the
+      Outsider panel (scripts/setup-secrets.sh asks for it), otherwise mail from {{ mail_from }} may land in spam.
   when: dkim_selector | length == 0 or dkim_value | length == 0

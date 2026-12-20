@@ -123,6 +123,22 @@ current_name=$(gh variable get SUPERADMIN_NAME --repo "$REPO" 2>/dev/null || tru
 read -rp "   SUPERADMIN_NAME (imię i nazwisko superadmina) [${current_name:-pomiń}]: " name
 [[ -n "$name" ]] && gh variable set SUPERADMIN_NAME --repo "$REPO" --body "$name"
 
+echo
+echo "== DKIM Outsidera (klucz publiczny, więc zmienne repozytorium, nie sekrety)"
+echo "   Panel Outsidera pokazuje rekord TXT, np. outsider._domainkey.domofon.mleczki.pl = \"v=DKIM1; k=rsa; p=...\"."
+current_sel=$(gh variable get OUTSIDER_DKIM_SELECTOR --repo "$REPO" 2>/dev/null || true)
+read -rp "   Selektor (część przed ._domainkey) [${current_sel:-pomiń}]: " sel
+if [[ -n "$sel" ]]; then
+	sel=${sel%%._domainkey*}
+	read -rp "   Wartość rekordu (v=DKIM1; ...): " dkim
+	if [[ "$dkim" == v=DKIM1* ]]; then
+		gh variable set OUTSIDER_DKIM_SELECTOR --repo "$REPO" --body "$sel"
+		gh variable set OUTSIDER_DKIM_VALUE --repo "$REPO" --body "$dkim"
+	else
+		echo "   Wartość powinna zaczynać się od v=DKIM1, pomijam." >&2
+	fi
+fi
+
 missing=()
 existing="$(gh secret list --repo "$REPO" --json name --jq '.[].name')"
 for n in MIKRUS_SSH_HOST MIKRUS_SSH_PORT SSH_PRIVATE_KEY MIKRUS_IPV6 CYTRUS_API_TOKEN CLOUDFLARE_API_TOKEN \
