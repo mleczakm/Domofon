@@ -25,133 +25,52 @@ type adminData struct {
 	Unmatched []store.InMail
 	Open      []store.Issue
 	Units     string
+
+	Queue     store.MailQueue // delivery of messages to the manager
+	Readiness readiness       // is the mail configuration complete
+	Confirm   *confirmData    // set when an action waits for "confirm=1"
 }
 
-func (s *Server) adminHome(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminData(r *http.Request) (adminData, error) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
 	var d adminData
 	var err error
 	if d.Pending, err = s.Store.Members(ctx, t.ID, "pending"); err != nil {
-		s.fail(w, r, err)
-		return
+		return d, err
 	}
 	if d.Approved, err = s.Store.Members(ctx, t.ID, "approved"); err != nil {
-		s.fail(w, r, err)
-		return
+		return d, err
 	}
 	if d.Unmatched, err = s.Store.Unmatched(ctx, t.ID); err != nil {
-		s.fail(w, r, err)
-		return
+		return d, err
 	}
 	if len(d.Unmatched) > 0 {
-		if d.Open, err = s.Store.Issues(ctx, t.ID, store.IssueFilter{Tab: "all", Viewer: u.ID, Admin: true}); err != nil {
-			s.fail(w, r, err)
-			return
+		if d.Open, err = s.Store.Issues(ctx, t.ID, store.IssueFilter{Tab: "all", Viewer: u.ID}); err != nil {
+			return d, err
 		}
 	}
 	units, err := s.Store.Units(ctx, t.ID)
 	if err != nil {
+		return d, err
+	}
+	d.Units = strings.Join(units, ", ")
+	if d.Queue, err = s.Store.Queue(ctx, t.ID); err != nil {
+		return d, err
+	}
+	d.Readiness, err = s.readiness(r)
+	return d, err
+}
+
+func (s *Server) adminHome(w http.ResponseWriter, r *http.Request) {
+	d, err := s.adminData(r)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	d.Units = strings.Join(units, ", ")
 	v := s.view(w, r, "Panel administratora", d)
 	v.Nav = "admin"
 	s.render(w, r, http.StatusOK, "admin.html", v)
-}
-
-func (s *Server) decideMember(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	t, u := tenantFrom(ctx), userFrom(ctx)
-	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-	var status, reason string
-	switch r.PostFormValue("decision") {
-	case "make_admin", "revoke_admin":
-		s.setAdmin(w, r, id, r.PostFormValue("decision") == "make_admin")
-		return
-	case "approve":
-		status = "approved"
-	case "reject":
-		status, reason = "rejected", trimForm(r, "reason")
-	case "block":
-		status = "blocked"
-	default:
-		http.Error(w, "Nieznana decyzja.", http.StatusBadRequest)
-		return
-	}
-	m, err := s.Store.DecideMembership(ctx, t.ID, id, u.ID, status, reason)
-	if err != nil {
-		if isNotFound(err) {
-			s.notFound(w, r)
-			return
-		}
-		s.fail(w, r, err)
-		return
-	}
-	member, err := s.Store.UserByID(ctx, m.UserID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if status != "approved" {
-		s.Hub.Kick(t.ID, m.UserID) // open pages of this person stop receiving live data at once
-	}
-	switch status {
-	case "approved":
-		body := fmt.Sprintf("Dzień dobry %s,\n\nTwoje konto w Domofonie wspólnoty %s jest aktywne. Możesz zgłaszać sprawy do zarządcy i obserwować sprawy sąsiadów:\n\n%s/%s/\n",
-			member.FirstName, t.Name, s.Cfg.BaseURL, t.Slug)
-		_ = s.enqueueSystem(ctx, t.ID, member.Email, "Konto aktywne – Domofon "+t.Name, body)
-		s.setFlash(w, member.FullName()+" ma teraz dostęp.")
-	case "rejected":
-		why := ""
-		if reason != "" {
-			why = "\nPowód: " + reason + "\n"
-		}
-		body := fmt.Sprintf("Dzień dobry %s,\n\nadministrator wspólnoty %s nie zaakceptował zgłoszenia do Domofonu.\n%s\nJeśli to pomyłka, skontaktuj się z administratorem wspólnoty.\n",
-			member.FirstName, t.Name, why)
-		_ = s.enqueueSystem(ctx, t.ID, member.Email, "Zgłoszenie odrzucone – Domofon "+t.Name, body)
-		s.setFlash(w, "Zgłoszenie odrzucone.")
-	default:
-		s.setFlash(w, "Konto zablokowane.")
-	}
-	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
-}
-
-// setAdmin grants or takes away administration of the community.
-func (s *Server) setAdmin(w http.ResponseWriter, r *http.Request, membershipID int64, on bool) {
-	ctx := r.Context()
-	t, u := tenantFrom(ctx), userFrom(ctx)
-	target, err := s.Store.MembershipByID(ctx, t.ID, membershipID)
-	if err != nil || !target.Approved() {
-		s.notFound(w, r)
-		return
-	}
-	if !on && target.UserID == u.ID {
-		s.setFlash(w, "Nie możesz odebrać uprawnień samemu sobie; poproś innego administratora.")
-		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
-		return
-	}
-	if err := s.Store.SetMemberAdmin(ctx, t.ID, target.UserID, on); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	member, err := s.Store.UserByID(ctx, target.UserID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if on {
-		body := fmt.Sprintf("Dzień dobry %s,\n\nmasz teraz uprawnienia administratora Domofonu wspólnoty %s: akceptujesz nowych mieszkańców, "+
-			"przypisujesz maile zarządcy do spraw i zmieniasz ustawienia wspólnoty.\n\nPanel: %s/%s/admin\n",
-			member.FirstName, t.Name, s.Cfg.BaseURL, t.Slug)
-		_ = s.enqueueSystem(ctx, t.ID, member.Email, "Jesteś administratorem – Domofon "+t.Name, body)
-		s.setFlash(w, member.FullName()+" administruje teraz wspólnotą.")
-	} else {
-		s.setFlash(w, member.FullName()+" nie jest już administratorem.")
-	}
-	s.Log.Info("community admin changed", "tenant", t.Slug, "user", member.ID, "admin", on, "by", u.ID)
-	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 }
 
 func (s *Server) resolveMail(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +99,7 @@ func (s *Server) resolveMail(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+		_ = s.Store.LogAdmin(ctx, t.ID, *userFrom(ctx), store.ActIgnoreMail, store.User{}, fmt.Sprintf("e-mail nr %d", id))
 		s.setFlash(w, "E-mail pominięty.")
 		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 		return
@@ -207,6 +127,7 @@ func (s *Server) resolveMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = out
+	_ = s.Store.LogAdmin(ctx, t.ID, *userFrom(ctx), store.ActResolveMail, store.User{}, fmt.Sprintf("e-mail nr %d → sprawa #%d", id, issue.Number))
 	s.ProcessJobs(ctx)
 	s.setFlash(w, fmt.Sprintf("E-mail dopisany do sprawy #%d.", issue.Number))
 	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
@@ -360,15 +281,44 @@ func (s *Server) saveTenantSettings(w http.ResponseWriter, r *http.Request) {
 	upd := *t
 	upd.Name, upd.Address, upd.ManagerEmails, upd.AllowedSenderDomains = name, address, managers, domains
 	upd.SendDelay = formDelay(r, t.SendDelay)
+	days, escalation, bad := readReminderSettings(r, t)
+	for _, f := range []string{"reminder_days", "escalation_email"} {
+		if msg := bad[f]; msg != "" {
+			s.setFlash(w, msg+" Nic nie zapisano.")
+			http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+			return
+		}
+	}
+	upd.ReminderDays, upd.EscalationEmail = days, escalation
 	if err := s.Store.UpdateTenantSettings(ctx, upd); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	units := strings.FieldsFunc(r.PostFormValue("units"), func(c rune) bool { return c == ',' || c == '\n' || c == ';' })
+	oldUnits, _ := s.Store.Units(ctx, t.ID)
 	if err := s.Store.SetUnits(ctx, t.ID, units); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	newUnits, _ := s.Store.Units(ctx, t.ID)
+	var changed []string
+	for _, c := range []struct {
+		name string
+		diff bool
+	}{{"nazwa", upd.Name != t.Name}, {"adres", upd.Address != t.Address}, {"adresy zarządcy", upd.ManagerEmails != t.ManagerEmails},
+		{"domeny nadawców", upd.AllowedSenderDomains != t.AllowedSenderDomains}, {"opóźnienie wysyłki", upd.SendDelay != t.SendDelay},
+		{"progi przypomnień", upd.ReminderDays != t.ReminderDays}, {"adres eskalacji", upd.EscalationEmail != t.EscalationEmail}} {
+		if c.diff {
+			changed = append(changed, c.name)
+		}
+	}
+	if strings.Join(oldUnits, ",") != strings.Join(newUnits, ",") {
+		changed = append(changed, "lista lokali")
+	}
+	if len(changed) == 0 {
+		changed = []string{"nic (zapisano bez zmian)"}
+	}
+	_ = s.Store.LogAdmin(ctx, t.ID, *userFrom(ctx), store.ActSettings, store.User{}, "zmieniono: "+strings.Join(changed, ", "))
 	s.setFlash(w, "Zapisano ustawienia wspólnoty.")
 	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 }

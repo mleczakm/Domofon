@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -26,19 +27,24 @@ var ErrNotFound = errors.New("not found")
 type Store struct {
 	DB  *sql.DB
 	Now func() time.Time
+	// FilesDir keeps the bytes of attachments; by default the "files" folder next to the database.
+	FilesDir string
 }
+
+// driverName is the database/sql driver; tests replace it with a query-counting wrapper.
+var driverName = "sqlite"
 
 // Open opens (and creates) the SQLite database at path and applies migrations.
 func Open(ctx context.Context, path string) (*Store, error) {
 	dsn := "file:" + path + "?_txlock=immediate" +
 		"&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	s := &Store{DB: db, Now: func() time.Time { return time.Now().UTC() }}
+	s := &Store{DB: db, Now: func() time.Time { return time.Now().UTC() }, FilesDir: filepath.Join(filepath.Dir(path), "files")}
 	if err := s.migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, err

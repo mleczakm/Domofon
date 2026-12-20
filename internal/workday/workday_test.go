@@ -37,3 +37,30 @@ func TestEaster(t *testing.T) {
 		}
 	}
 }
+
+func TestElapsed(t *testing.T) {
+	for _, c := range []struct {
+		from, to string
+		want     int
+	}{
+		{"2026-03-06 15:00", "2026-03-06 18:00", 0}, // the same day
+		{"2026-03-06 15:00", "2026-03-09 09:00", 1}, // Friday → Monday: one working day
+		{"2026-03-06 15:00", "2026-03-07 09:00", 0}, // Saturday does not count
+		{"2026-03-02 09:00", "2026-03-06 09:00", 4},
+		{"2026-04-01 09:00", "2026-04-08 09:00", 4}, // Easter: Fri 3 April is a working day, Mon 6 April is a holiday
+		{"2026-12-23 09:00", "2026-12-28 09:00", 1}, // 24, 25, 26 Dec are holidays (24 since 2025)
+		{"2026-05-01 09:00", "2026-05-04 09:00", 1}, // 1 May holiday and weekend before Monday
+	} {
+		if got := Elapsed(at(c.from), at(c.to)); got != c.want {
+			t.Errorf("%s → %s: got %d want %d", c.from, c.to, got, c.want)
+		}
+	}
+	// near midnight UTC the Warsaw date decides
+	from := time.Date(2026, 3, 6, 23, 30, 0, 0, time.UTC) // already Saturday 00:30 in Warsaw
+	if got := Elapsed(from, time.Date(2026, 3, 9, 8, 0, 0, 0, Warsaw)); got != 1 {
+		t.Errorf("zone: %d", got)
+	}
+	if d := Add(at("2026-03-06 15:00"), 3); d.Format("2006-01-02") != "2026-03-11" {
+		t.Errorf("Add: %v", d)
+	}
+}

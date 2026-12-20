@@ -4,12 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mleczakm/domofon/internal/auth"
 	"github.com/mleczakm/domofon/internal/store"
 	"github.com/mleczakm/domofon/internal/workday"
 )
@@ -79,17 +82,53 @@ func formDelay(r *http.Request, def string) string {
 }
 
 type listData struct {
-	Issues []store.Issue
-	Tab    string
-	Query  string
-	Counts map[string]int
-	Tabs   []struct{ Key, Label string }
+	Issues     []store.Issue
+	Tab        string
+	Query      string
+	Category   string
+	Sort       string
+	Counts     map[string]int
+	Tabs       []struct{ Key, Label string }
+	Categories []struct{ Key, Label string }
+
+	Page, Pages, PerPage int
+	Total                int
+	Unread               int // unread notifications of the user in this community
+	ClosedMatches        int
+	PrevURL, NextURL     string
+	Self                 string // this list with its parameters, for "dalej"
+}
+
+// listURL builds the list address with the parameters that differ from the defaults.
+func listURL(slug, tab, q, category, sort string, page int) string {
+	v := url.Values{}
+	if tab != "" && tab != "all" {
+		v.Set("widok", tab)
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if category != "" {
+		v.Set("kategoria", category)
+	}
+	if sort != "" && sort != "activity" {
+		v.Set("sort", sort)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	out := "/" + slug + "/"
+	if enc := v.Encode(); enc != "" {
+		out += "?" + enc
+	}
+	return out
 }
 
 func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
-	tab := r.URL.Query().Get("widok")
+	qv := r.URL.Query()
+	tab := qv.Get("widok")
 	valid := false
 	for _, x := range tabs {
 		valid = valid || x.Key == tab
@@ -97,8 +136,21 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		tab = "all"
 	}
-	f := store.IssueFilter{Tab: tab, Query: r.URL.Query().Get("q"), Viewer: u.ID, Admin: isAdmin(ctx)}
-	issues, err := s.Store.Issues(ctx, t.ID, f)
+	sortKey := qv.Get("sort")
+	if !slices.Contains(store.SortKeys, sortKey) {
+		sortKey = "activity"
+	}
+	category := qv.Get("kategoria")
+	if !store.ValidCategory(category) {
+		category = ""
+	}
+	query := strings.TrimSpace(qv.Get("q"))
+	if n := []rune(query); len(n) > 100 {
+		query = string(n[:100])
+	}
+	page, _ := strconv.Atoi(qv.Get("page"))
+	f := store.IssueFilter{Tab: tab, Query: query, Category: category, Sort: sortKey, Page: page, Viewer: u.ID}
+	pg, err := s.Store.IssuePage(ctx, t.ID, f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -108,28 +160,46 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	v := s.view(w, r, "Sprawy – "+t.Name, listData{Issues: issues, Tab: tab, Query: f.Query, Counts: counts, Tabs: tabs})
+	unread, _ := s.Store.UnreadCount(ctx, t.ID, u.ID)
+	d := listData{Issues: pg.Issues, Tab: tab, Query: query, Category: category, Sort: sortKey, Counts: counts, Tabs: tabs, Categories: store.Categories,
+		Page: pg.Page, Pages: pg.Pages, PerPage: pg.PerPage, Total: pg.Total, Unread: unread, ClosedMatches: pg.ClosedMatches,
+		Self: listURL(t.Slug, tab, query, category, sortKey, pg.Page)}
+	if pg.Page > 1 {
+		d.PrevURL = listURL(t.Slug, tab, query, category, sortKey, pg.Page-1)
+	}
+	if pg.Page < pg.Pages {
+		d.NextURL = listURL(t.Slug, tab, query, category, sortKey, pg.Page+1)
+	}
+	v := s.view(w, r, "Sprawy – "+t.Name, d)
 	v.Nav = "issues"
 	s.render(w, r, http.StatusOK, "issues.html", v)
 }
 
 type issueForm struct {
 	Title, Category, Visibility, Body string
+	Location                          string // optional, where in the building
 	Delay                             string
 	Errors                            map[string]string
+	// Token goes back in the hidden field "submission": the same form sent twice creates one issue.
+	Token string
 }
 
-func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
-	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelay})
-	v.Nav = "issues"
-	s.render(w, r, http.StatusOK, "issue_new.html", v)
+func readIssueForm(r *http.Request, defaultDelay string) issueForm {
+	return issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
+		Location: trimForm(r, "location"), Delay: formDelay(r, defaultDelay), Errors: map[string]string{}, Token: r.PostFormValue("submission")}
 }
 
-func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	t, u := tenantFrom(ctx), userFrom(ctx)
-	f := issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
-		Delay: formDelay(r, t.SendDelay), Errors: map[string]string{}}
+// newToken is a fresh submission token for a form that is being shown.
+func newToken() string { return auth.RandomToken(16) }
+
+// submissionToken reads the token of a form. An empty one is allowed (no protection); a malformed one is not.
+func submissionToken(r *http.Request) (string, bool) {
+	tok := strings.TrimSpace(r.PostFormValue("submission"))
+	return tok, tok == "" || store.ValidToken(tok)
+}
+
+// validate fills Errors; the same rules apply to saving and to the preview.
+func (f *issueForm) validate(isMember bool) {
 	if n := len([]rune(f.Title)); n < 5 || n > 140 {
 		f.Errors["title"] = "Tytuł powinien mieć od 5 do 140 znaków."
 	}
@@ -142,9 +212,27 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	if n := len([]rune(f.Body)); n < 10 || n > 10000 {
 		f.Errors["body"] = "Opisz sprawę (od 10 do 10 000 znaków)."
 	}
-	m := memberFrom(ctx)
-	if m == nil {
+	if len([]rune(f.Location)) > 100 {
+		f.Errors["location"] = "Miejsce może mieć do 100 znaków."
+	}
+	if !isMember {
 		f.Errors["title"] = "Zakładać sprawy mogą tylko mieszkańcy tej wspólnoty."
+	}
+}
+
+func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
+	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelay, Token: newToken()})
+	v.Nav = "issues"
+	s.render(w, r, http.StatusOK, "issue_new.html", v)
+}
+
+func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	f := readIssueForm(r, t.SendDelay)
+	f.validate(memberFrom(ctx) != nil)
+	if _, ok := submissionToken(r); !ok {
+		f.Errors["submission"] = "Formularz wygasł. Odśwież stronę i wyślij ponownie."
 	}
 	if len(f.Errors) > 0 {
 		v := s.view(w, r, "Nowa sprawa", f)
@@ -153,11 +241,34 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	when := sendAt(f.Delay, s.Store.Now())
-	issue, entry, err := s.Store.CreateIssue(ctx, t.ID, *u, f.Title, f.Category, f.Visibility, f.Body, when)
+	issue, entry, err := s.Store.CreateIssueWith(ctx, t.ID, *u, store.NewIssue{Title: f.Title, Category: f.Category, Visibility: f.Visibility, Body: f.Body, Location: f.Location, SendAt: when, Attach: attachmentIDs(r), Token: f.Token})
+	var dup *store.ErrDuplicate
+	if errors.As(err, &dup) { // the same form again: show the first result, create and tell nothing more
+		_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, "nowa-sprawa")
+		dup.EntryID = 0 // an issue is opened at its top, like after the first submission
+		s.duplicate(w, r, t, dup)
+		return
+	}
+	if errors.Is(err, store.ErrTokenReused) {
+		f.Errors["submission"] = "Ten formularz został już wysłany z inną treścią. Odśwież stronę, żeby wysłać nową sprawę."
+		v := s.view(w, r, "Nowa sprawa", f)
+		v.Nav = "issues"
+		s.render(w, r, http.StatusConflict, "issue_new.html", v)
+		return
+	}
+	var refused store.ErrAttachment
+	if errors.As(err, &refused) {
+		f.Errors["attachment"] = refused.Error()
+		v := s.view(w, r, "Nowa sprawa", f)
+		v.Nav = "issues"
+		s.render(w, r, http.StatusUnprocessableEntity, "issue_new.html", v)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, "nowa-sprawa")
 	var told map[int64]bool
 	if f.Delay != "now" {
 		told = s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
@@ -201,36 +312,52 @@ type issueData struct {
 	Manager   string
 	Followers int
 
+	Back  string      // the list the user came from ("dalej"), only inside this community, else ""
+	Draft *entryDraft // typed text returned after a rejected POST; nil otherwise
+
+	// Token goes into the hidden field "submission" of the forms on the page.
+	Token string
+
+	History    []store.Transition // changes of status, oldest first
+	StatusForm *statusForm        // typed data returned after a rejected status change; nil otherwise
+
 	Closed        bool // no new messages; reopen first
 	PendingCount  int  // messages to the manager that wait to go out (scheduled, queued, retrying)
 	InFlightCount int  // of them, being handed to the mail server right now
 	FailedCount   int  // messages that could not be sent
 }
 
-func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
+// entryDraft is what the user typed into the form under the timeline, returned after a rejected POST.
+type entryDraft struct {
+	Body  string
+	Kind  string // comment or to_manager
+	Delay string
+	Error string
+}
+
+// issueView prepares the data of the issue page.
+func (s *Server) issueView(w http.ResponseWriter, r *http.Request, issue store.Issue) (View, bool) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
-	issue, ok := s.loadIssue(w, r)
-	if !ok {
-		return
-	}
 	entries, err := s.Store.Entries(ctx, t.ID, issue.ID, u.ID)
 	if err != nil {
 		s.fail(w, r, err)
-		return
-	}
-	fragment := r.URL.Query().Get("fragment") == "timeline"
-	if !fragment { // a live refresh of the timeline must not mark anything as read in the background
-		_ = s.Store.MarkRead(ctx, t.ID, u.ID, issue.ID)
+		return View{}, false
 	}
 	followers, _ := s.Store.Followers(ctx, t.ID, issue.ID)
 	manager := ""
 	if ms := t.Managers(); len(ms) > 0 {
 		manager = ms[0]
 	}
-	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelay}
+	d := issueData{Token: newToken(), Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelay}
 	d.CanWrite = (d.IsAuthor || isAdmin(ctx)) && !issue.Closed()
 	d.Closed = issue.Closed()
+	d.Back = safeNextIn(t.Slug, r.URL.Query().Get("dalej"))
+	d.History, err = s.Store.Transitions(ctx, t.ID, issue.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return View{}, false
+	}
 	for _, e := range entries {
 		if e.Kind != "to_manager" {
 			continue
@@ -248,6 +375,24 @@ func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 	v := s.view(w, r, fmt.Sprintf("#%d %s", issue.Number, issue.Title), d)
 	v.Nav = "issues"
 	v.Issue = issue.Number
+	return v, true
+}
+
+func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	issue, ok := s.loadIssue(w, r)
+	if !ok {
+		return
+	}
+	fragment := r.URL.Query().Get("fragment") == "timeline"
+	if !fragment { // a live refresh of the timeline must not mark anything as read in the background
+		_ = s.Store.MarkRead(ctx, t.ID, u.ID, issue.ID)
+	}
+	v, ok := s.issueView(w, r, issue)
+	if !ok {
+		return
+	}
 	if fragment {
 		s.renderBlock(w, "issue.html", "timeline", v)
 		return
@@ -263,17 +408,7 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number)
-	if issue.Closed() {
-		s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
-		http.Redirect(w, r, back, http.StatusSeeOther)
-		return
-	}
 	body := strings.TrimSpace(r.PostFormValue("body"))
-	if n := len([]rune(body)); n < 2 || n > 10000 {
-		s.setFlash(w, "Wpis jest pusty albo za długi.")
-		http.Redirect(w, r, back, http.StatusSeeOther)
-		return
-	}
 	kind := "comment"
 	if r.PostFormValue("kind") == "to_manager" {
 		if issue.AuthorID != u.ID && !isAdmin(ctx) {
@@ -282,29 +417,93 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		}
 		kind = "to_manager"
 	}
+	// A rejected entry comes back as the issue page with the typed text, never as a lost form.
+	reject := func(msg string) {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg, "body": r.PostFormValue("body"), "kind": kind})
+			return
+		}
+		v, ok := s.issueView(w, r, issue)
+		if !ok {
+			return
+		}
+		d := v.Data.(issueData)
+		d.Draft = &entryDraft{Body: r.PostFormValue("body"), Kind: kind, Delay: formDelay(r, t.SendDelay), Error: msg}
+		v.Data = d
+		s.render(w, r, http.StatusUnprocessableEntity, "issue.html", v)
+	}
+	if issue.Closed() {
+		reject("Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
+		return
+	}
+	if n := len([]rune(body)); n < 2 || n > 10000 {
+		reject("Wpis jest pusty albo za długi (do 10 000 znaków).")
+		return
+	}
+	token, okToken := submissionToken(r)
+	if !okToken {
+		reject("Formularz wygasł. Odśwież stronę i wyślij ponownie.")
+		return
+	}
+	draft := "sprawa-" + strconv.FormatInt(issue.Number, 10)
+	// a duplicate or a refused file leaves the issue as it was
+	handle := func(err error) bool {
+		var dup *store.ErrDuplicate
+		switch {
+		case errors.As(err, &dup):
+			_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, draft)
+			s.duplicate(w, r, t, dup)
+		case errors.Is(err, store.ErrTokenReused):
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "token_reused"})
+			} else {
+				http.Error(w, "Ten formularz został już wysłany z inną treścią. Odśwież stronę.", http.StatusConflict)
+			}
+		default:
+			return false
+		}
+		return true
+	}
 	_ = s.Store.FollowIfUnset(ctx, issue.ID, u.ID)
 	if kind == "comment" {
-		entry, err := s.Store.AddEntry(ctx, t.ID, issue.ID, "comment", u.ID, u.ShortName(), body)
+		entry, err := s.Store.AddEntryWith(ctx, t.ID, issue.ID, "comment", u.ID, u.ShortName(), body, attachmentIDs(r), token)
+		if handle(err) {
+			return
+		}
+		var refused store.ErrAttachment
+		if errors.As(err, &refused) {
+			reject(refused.Error())
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
+		_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, draft)
 		s.notify(ctx, event{Kind: "comment", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
 		http.Redirect(w, r, back+"#wpis-"+strconv.FormatInt(entry.ID, 10), http.StatusSeeOther)
 		return
 	}
 	choice := formDelay(r, t.SendDelay)
 	when := sendAt(choice, s.Store.Now())
-	entry, err := s.Store.ScheduleMessage(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when)
+	entry, err := s.Store.ScheduleMessageWith(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when, attachmentIDs(r), token)
+	if handle(err) {
+		return
+	}
+	var refused store.ErrAttachment
+	if errors.As(err, &refused) {
+		reject(refused.Error())
+		return
+	}
 	if errors.Is(err, store.ErrClosed) {
-		s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
-		http.Redirect(w, r, back, http.StatusSeeOther)
+		reject("Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
 		return
 	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, draft)
 	if choice != "now" {
 		s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
 		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(when)))
@@ -538,6 +737,14 @@ func (s *Server) toggleSupport(w http.ResponseWriter, r *http.Request) {
 	s.backTo(w, r, issue)
 }
 
+// statusForm is what the person typed into a status change, returned after a rejected POST.
+type statusForm struct {
+	Status     string
+	DeclaredOn string
+	Note       string
+	Errors     map[string]string
+}
+
 func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
@@ -549,20 +756,63 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Status zmienia autor sprawy albo administrator.", http.StatusForbidden)
 		return
 	}
+	requested := r.PostFormValue("status")
+	switch requested {
+	case "open":
+		requested = "waiting"
+	case "in_progress", "resolved", "closed":
+	default:
+		http.Error(w, "Nieznany status.", http.StatusBadRequest)
+		return
+	}
+	change := store.StatusChange{To: requested, DeclaredOn: trimForm(r, "declared_on"), Note: trimForm(r, "note")}
+	rejected := func(code int, errs map[string]string) {
+		if wantsJSON(r) {
+			writeJSON(w, code, map[string]any{"errors": errs})
+			return
+		}
+		v, ok := s.issueView(w, r, issue)
+		if !ok {
+			return
+		}
+		d := v.Data.(issueData)
+		d.StatusForm = &statusForm{Status: r.PostFormValue("status"), DeclaredOn: change.DeclaredOn, Note: r.PostFormValue("note"), Errors: errs}
+		v.Data = d
+		s.render(w, r, code, "issue.html", v)
+	}
+	if errs := change.Validate(s.Store.Now()); len(errs) > 0 {
+		rejected(http.StatusUnprocessableEntity, errs)
+		return
+	}
 	var entry store.Entry
-	status := "closed"
-	if r.PostFormValue("status") == "open" {
-		status = "waiting"
-		if !issue.Closed() {
+	switch requested {
+	case "waiting": // reopening
+		if !issue.Closed() && issue.Status != "resolved" {
 			s.backTo(w, r, issue)
 			return
 		}
 		var err error
-		if entry, err = s.Store.ReopenIssue(ctx, t.ID, issue.ID, *u); err != nil {
+		if entry, err = s.Store.ChangeStatus(ctx, t.ID, issue.ID, *u, change); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-	} else {
+	case "in_progress", "resolved":
+		var err error
+		entry, err = s.Store.ChangeStatus(ctx, t.ID, issue.ID, *u, change)
+		if errors.Is(err, store.ErrClosed) {
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "closed"})
+				return
+			}
+			s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby zmienić status.")
+			s.backTo(w, r, issue)
+			return
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	default: // closed
 		if issue.Closed() {
 			s.backTo(w, r, issue)
 			return
@@ -588,8 +838,20 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 			s.setFlash(w, "Sprawa zamknięta. Jedna wiadomość była już przekazywana do serwera pocztowego i zostanie zapisana w historii.")
 		}
 	}
-	issue.Status = status
+	issue.Status = requested
 	s.notify(ctx, event{Kind: "status", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
+	if requested == "resolved" && issue.AuthorID != u.ID {
+		// the author is asked to confirm, whether or not they follow the issue
+		text := fmt.Sprintf("Sprawa #%d %s została oznaczona jako rozwiązana. Potwierdź naprawę albo wznów sprawę.", issue.Number, issue.Title)
+		if nid, fresh, err := s.Store.AddNotificationOnceID(ctx, t.ID, issue.AuthorID, issue.ID, "resolved", text, "resolved:"+strconv.FormatInt(entry.ID, 10)); err == nil && fresh {
+			s.queuePush(ctx, t.ID, nid)
+		}
+		s.Hub.Issue(t.ID, issue)
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": requested, "status_label": store.StatusLabelFor(requested)})
+		return
+	}
 	s.backTo(w, r, issue)
 }
 
@@ -600,11 +862,12 @@ func wantsJSON(r *http.Request) bool {
 
 // backTo returns to the page the form was on (list or issue).
 func (s *Server) backTo(w http.ResponseWriter, r *http.Request, issue store.Issue) {
-	if next := safeNext(r.PostFormValue("dalej")); next != "" {
+	slug := tenantFrom(r.Context()).Slug
+	if next := safeNextIn(slug, r.PostFormValue("dalej")); next != "" {
 		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", tenantFrom(r.Context()).Slug, issue.Number), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", slug, issue.Number), http.StatusSeeOther)
 }
 
 func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
@@ -647,10 +910,44 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	p := *m
 	p.FollowNew, p.EmailReply, p.EmailNew, p.EmailComment, p.EmailStatus = on("follow_new"), on("email_reply"), on("email_new"), on("email_comment"), on("email_status")
 	p.NotifyScheduled, p.EmailScheduled, p.NotifySent, p.EmailSent = on("notify_scheduled"), on("email_scheduled"), on("notify_sent"), on("email_sent")
+	// the digest settings are read only when the form sends them
+	if v, sent := r.PostForm["digest"]; sent && len(v) > 0 {
+		if v[0] != "off" && v[0] != "daily" {
+			http.Error(w, "Nieznany tryb skrótu.", http.StatusUnprocessableEntity)
+			return
+		}
+		p.Digest = v[0]
+	}
+	if v := strings.TrimSpace(r.PostFormValue("digest_hour")); v != "" {
+		h, err := strconv.Atoi(v)
+		if err != nil || h < 6 || h > 20 {
+			http.Error(w, "Godzina skrótu to liczba od 6 do 20.", http.StatusUnprocessableEntity)
+			return
+		}
+		p.DigestHour = h
+	}
 	if err := s.Store.UpdatePrefs(ctx, p); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.setFlash(w, "Zapisano ustawienia powiadomień.")
 	http.Redirect(w, r, "/"+tenantFrom(ctx).Slug+"/ustawienia", http.StatusSeeOther)
+}
+
+// duplicate answers a form that was already submitted: the person lands where the first submission went.
+func (s *Server) duplicate(w http.ResponseWriter, r *http.Request, t *store.Tenant, dup *store.ErrDuplicate) {
+	issue, err := s.Store.IssueByID(r.Context(), t.ID, dup.IssueID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	url := fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number)
+	if dup.EntryID > 0 {
+		url += "#wpis-" + strconv.FormatInt(dup.EntryID, 10)
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true, "url": url})
+		return
+	}
+	http.Redirect(w, r, url, http.StatusSeeOther)
 }

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
@@ -81,6 +82,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	// the browser may say which push device it is: after signing out nothing of this account may reach it
+	if ep := strings.TrimSpace(r.PostFormValue("push_endpoint")); ep != "" {
+		if u := userFrom(r.Context()); u != nil {
+			_, _ = s.Store.DeletePush(r.Context(), u.ID, ep)
+		}
+	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		_ = s.Store.DeleteSession(r.Context(), auth.HashToken(c.Value))
 	}
@@ -138,7 +145,8 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 type registerData struct {
 	FirstName, LastName, Email, Unit, Role string
 	Errors                                 map[string]string
-	Joining                                bool // logged in, only joins this community
+	Joining                                bool   // logged in, only joins this community
+	Invite                                 string // the invitation code carried by the form (hidden field `invite`)
 }
 
 func (s *Server) registerForm(w http.ResponseWriter, r *http.Request) {
@@ -146,8 +154,21 @@ func (s *Server) registerForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/"+tenantFrom(r.Context()).Slug+"/", http.StatusSeeOther)
 		return
 	}
-	s.page(w, r, "register.html", "Załóż konto", registerData{Role: "both", Joining: userFrom(r.Context()) != nil})
+	d := registerData{Role: "both", Joining: userFrom(r.Context()) != nil, Errors: map[string]string{}}
+	if inv, code, err := s.inviteFromRequest(r); code != "" {
+		if err != nil {
+			d.Errors["invite"] = inviteInvalidText
+		} else {
+			d.Invite = code
+			if inv.Targeted() { // the address and flat the invitation was made for
+				d.Email, d.Unit = inv.Email, inv.Unit
+			}
+		}
+	}
+	s.page(w, r, "register.html", "Załóż konto", d)
 }
+
+const inviteInvalidText = "To zaproszenie już nie działa. Poproś administratora o nowe albo załóż konto bez zaproszenia."
 
 var validRoles = map[string]bool{"owner": true, "resident": true, "both": true}
 
@@ -158,6 +179,10 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t := tenantFrom(ctx)
 	current := userFrom(ctx)
+	if s.Store.IsDemo(ctx, t.ID) { // the demonstration is entered only through /demo/start
+		http.Error(w, "Rejestracja w demonstracji jest wyłączona. Użyj przycisku „Wypróbuj demo”.", http.StatusForbidden)
+		return
+	}
 	if memberFrom(ctx) != nil {
 		http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
 		return
@@ -190,6 +215,13 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	if r.PostFormValue("consent") == "" {
 		d.Errors["consent"] = "Bez zgody nie możemy założyć konta."
 	}
+	invite, inviteCode, inviteErr := s.inviteFromRequest(r)
+	if inviteCode != "" {
+		d.Invite = inviteCode
+		if inviteErr != nil {
+			d.Errors["invite"] = inviteInvalidText
+		}
+	}
 	if !s.turnstileOK(r) {
 		d.Errors["turnstile"] = "Potwierdź, że nie jesteś robotem."
 	}
@@ -199,8 +231,26 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if current != nil {
-		if _, err := s.Store.CreateMembership(ctx, t.ID, current.ID, d.Unit, d.Role); err != nil {
+		var err error
+		if invite.ID > 0 {
+			_, err = s.Store.JoinWithInvitation(ctx, t.ID, current.ID, d.Unit, d.Role, invite.ID)
+			if errors.Is(err, store.ErrInviteInvalid) {
+				d.Errors["invite"] = inviteInvalidText
+				s.render(w, r, http.StatusUnprocessableEntity, "register.html", s.view(w, r, "Załóż konto", d))
+				return
+			}
+		} else {
+			_, err = s.Store.CreateMembership(ctx, t.ID, current.ID, d.Unit, d.Role)
+		}
+		if err != nil {
 			s.fail(w, r, err)
+			return
+		}
+		if ok, err := s.Store.ApproveInvited(ctx, t.ID, *current); err != nil {
+			s.fail(w, r, err)
+			return
+		} else if ok { // an invitation for this very address and flat, and the address is already verified
+			http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
 			return
 		}
 		s.notifyAdminsNewMember(ctx, t, *current, d.Unit)
@@ -219,18 +269,27 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		u, err := s.Store.CreateUser(ctx, store.User{Email: d.Email, FirstName: d.FirstName, LastName: d.LastName, PasswordHash: hash})
-		if err != nil {
+		u := store.User{Email: d.Email, FirstName: d.FirstName, LastName: d.LastName, PasswordHash: hash}
+		token := auth.RandomToken(32)
+		// account, membership, link and the mail with it are saved together: no account without a way to confirm it
+		_, err = s.Store.RegisterAccount(ctx, store.Registration{
+			User: u, TenantID: t.ID, Unit: d.Unit, Role: d.Role, InviteID: invite.ID,
+			TokenHash: auth.HashToken(token), TokenTTL: verifyTTL, Mail: s.verificationMail(t, u, token),
+		})
+		switch {
+		case errors.Is(err, store.ErrInviteInvalid): // the invitation was used up or revoked a moment ago
+			d.Errors["invite"] = inviteInvalidText
+			s.render(w, r, http.StatusUnprocessableEntity, "register.html", s.view(w, r, "Załóż konto", d))
+			return
+		case errors.Is(err, store.ErrEmailTaken): // somebody registered the same address a moment ago
+			if again, err := s.Store.UserByEmail(ctx, d.Email); err == nil {
+				s.mailExistingAccount(ctx, t, again)
+			}
+		case err != nil:
 			s.fail(w, r, err)
 			return
-		}
-		if _, err := s.Store.CreateMembership(ctx, t.ID, u.ID, d.Unit, d.Role); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if err := s.sendVerification(ctx, t, u); err != nil {
-			s.fail(w, r, err)
-			return
+		default:
+			s.wakeSender()
 		}
 	default:
 		s.fail(w, r, err)
@@ -243,18 +302,32 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
-func (s *Server) sendVerification(ctx context.Context, t *store.Tenant, u store.User) error {
-	token := auth.RandomToken(32)
-	if err := s.Store.CreateToken(ctx, auth.HashToken(token), u.ID, "verify", t.ID, 24*time.Hour); err != nil {
-		return err
-	}
+// verifyTTL is how long the e-mail confirmation link works.
+const verifyTTL = 24 * time.Hour
+
+// verificationMail is the message with the link that confirms the address.
+func (s *Server) verificationMail(t *store.Tenant, u store.User, token string) store.OutMail {
 	link := s.Cfg.BaseURL.String() + "/potwierdz/" + token
 	body := fmt.Sprintf("Dzień dobry %s,\n\nktoś (miejmy nadzieję, że Ty) założył konto w Domofonie wspólnoty %s.\n"+
 		"Potwierdź adres e-mail, klikając link (ważny 24 godziny):\n\n%s\n\n"+
 		"Po potwierdzeniu administrator wspólnoty sprawdzi zgłoszenie i aktywuje konto.\n"+
 		"Jeśli to nie Ty, zignoruj tę wiadomość.\n\n-- \nDomofon %s\n%s/%s/\n",
 		u.FirstName, t.Name, link, t.Name, s.Cfg.BaseURL, t.Slug)
-	return s.enqueueSystem(ctx, t.ID, u.Email, "Potwierdź adres e-mail – Domofon "+t.Name, body)
+	return store.OutMail{TenantID: t.ID, To: u.Email, Subject: "Potwierdź adres e-mail – Domofon " + t.Name, Body: body,
+		Kind: "system", Priority: store.PrioAccount, FromName: s.Cfg.MailFromName, MessageID: s.Addr.GenericMessageID("n", auth.RandomToken(12))}
+}
+
+// sendVerification stores a new link and queues the mail with it.
+func (s *Server) sendVerification(ctx context.Context, t *store.Tenant, u store.User) error {
+	token := auth.RandomToken(32)
+	if err := s.Store.CreateToken(ctx, auth.HashToken(token), u.ID, "verify", t.ID, verifyTTL); err != nil {
+		return err
+	}
+	if err := s.Store.Enqueue(ctx, s.verificationMail(t, u, token)); err != nil {
+		return err
+	}
+	s.wakeSender()
+	return nil
 }
 
 func (s *Server) mailExistingAccount(ctx context.Context, t *store.Tenant, u store.User) {
@@ -273,7 +346,8 @@ func (s *Server) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.render(w, r, http.StatusGone, "message.html", s.view(w, r, "Link wygasł", message{
 			Heading: "Ten link już nie działa",
-			Text:    "Link był już użyty albo minęły 24 godziny. Jeśli konto nie jest jeszcze potwierdzone, zarejestruj się ponownie.",
+			Text:    "Link był już użyty albo minęły 24 godziny. Jeśli adres nie jest jeszcze potwierdzony, możesz poprosić o nowy link – nie trzeba zakładać konta od nowa ani zmieniać hasła.",
+			Resend:  true,
 		}))
 		return
 	}
@@ -293,6 +367,14 @@ func (s *Server) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	if tenantID > 0 {
 		t, err := s.Store.TenantByID(ctx, tenantID)
 		if err == nil {
+			// an invitation made for exactly this address (and flat) is honoured once the address is confirmed
+			if ok, err := s.Store.ApproveInvited(ctx, t.ID, u); err != nil {
+				s.fail(w, r, err)
+				return
+			} else if ok {
+				http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
+				return
+			}
 			if m, err := s.Store.Membership(ctx, t.ID, u.ID); err == nil && m.Status == "pending" {
 				s.notifyAdminsNewMember(ctx, &t, u, m.Unit)
 			}
@@ -301,23 +383,6 @@ func (s *Server) verifyEmail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.Redirect(w, r, "/konto", http.StatusSeeOther)
-}
-
-func (s *Server) pending(w http.ResponseWriter, r *http.Request) {
-	t, u, m := tenantFrom(r.Context()), userFrom(r.Context()), memberFrom(r.Context())
-	if u == nil {
-		http.Redirect(w, r, "/logowanie?dalej=/"+t.Slug+"/oczekiwanie", http.StatusSeeOther)
-		return
-	}
-	if m == nil {
-		http.Redirect(w, r, "/"+t.Slug+"/rejestracja", http.StatusSeeOther)
-		return
-	}
-	if m.Approved() {
-		http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
-		return
-	}
-	s.page(w, r, "pending.html", "Czekasz na akceptację", nil)
 }
 
 func (s *Server) resetRequestForm(w http.ResponseWriter, r *http.Request) {

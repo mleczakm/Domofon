@@ -70,3 +70,35 @@ func NextMorning(now time.Time, hour int) time.Time {
 		}
 	}
 }
+
+// Elapsed counts the working days (Warsaw dates) after the day of from, up to and including the day of to.
+// A message sent on Friday has one working day of silence on Monday, unless Monday is a holiday.
+func Elapsed(from, to time.Time) int {
+	f, t := from.In(Warsaw), to.In(Warsaw)
+	y, m, d := f.Date()
+	day := time.Date(y, m, d, 12, 0, 0, 0, Warsaw)
+	y, m, d = t.Date()
+	end := time.Date(y, m, d, 12, 0, 0, 0, Warsaw)
+	n := 0
+	for day.Before(end) {
+		day = day.AddDate(0, 0, 1)
+		if IsWorkday(day) {
+			n++
+		}
+	}
+	return n
+}
+
+// Add returns the date that is n working days after the day of from (at noon, Warsaw time).
+func Add(from time.Time, n int) time.Time {
+	f := from.In(Warsaw)
+	y, m, d := f.Date()
+	day := time.Date(y, m, d, 12, 0, 0, 0, Warsaw)
+	for n > 0 {
+		day = day.AddDate(0, 0, 1)
+		if IsWorkday(day) {
+			n--
+		}
+	}
+	return day
+}

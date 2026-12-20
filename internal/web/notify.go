@@ -27,13 +27,19 @@ func (s *Server) enqueueNotice(ctx context.Context, tenantID int64, to, subject,
 }
 
 func (s *Server) enqueue(ctx context.Context, m store.OutMail) error {
+	_, err := s.enqueueAdded(ctx, m)
+	return err
+}
+
+// enqueueAdded reports whether the mail was new: a second one with the same dedupe key is ignored.
+func (s *Server) enqueueAdded(ctx context.Context, m store.OutMail) (bool, error) {
 	m.FromName = s.Cfg.MailFromName
 	m.MessageID = s.Addr.GenericMessageID("n", auth.RandomToken(12))
 	added, err := s.Store.EnqueueNew(ctx, m)
 	if err == nil && added {
 		s.wakeSender()
 	}
-	return err
+	return added, err
 }
 
 func (s *Server) issueURL(t *store.Tenant, number int64) string {
@@ -50,6 +56,9 @@ func (s *Server) managerMail(ctx context.Context, t *store.Tenant, issue store.I
 	var b strings.Builder
 	if first {
 		b.WriteString("Dzień dobry,\n\n")
+		if issue.Location != "" {
+			fmt.Fprintf(&b, "Miejsce: %s\n\n", issue.Location)
+		}
 	}
 	b.WriteString(strings.TrimSpace(entry.Body))
 	if unit != "" {
@@ -406,17 +415,23 @@ func (s *Server) notify(ctx context.Context, e event, skip map[int64]bool) map[i
 		}
 		inApp, email := e.wants(f.Membership)
 		if inApp {
-			fresh, err := s.Store.AddNotificationOnce(ctx, e.Tenant.ID, f.User.ID, e.Issue.ID, e.Kind, text, key)
+			nid, fresh, err := s.Store.AddNotificationOnceID(ctx, e.Tenant.ID, f.User.ID, e.Issue.ID, e.Kind, text, key)
 			if err != nil {
 				s.Log.Error("notify: store", "err", err)
 				continue
 			}
 			if fresh {
+				s.queuePush(ctx, e.Tenant.ID, nid)
 				unread, _ := s.Store.UnreadCount(ctx, e.Tenant.ID, f.User.ID)
 				s.Hub.Send(e.Tenant.ID, f.User.ID, "notify", map[string]any{"text": text, "url": fmt.Sprintf("/%s/sprawy/%d", e.Tenant.Slug, e.Issue.Number), "unread": unread})
 			}
 		}
-		if email {
+		if email && f.Membership.Digest == "daily" && e.Kind != "delivery_failed" {
+			// the person asked for one summary a day: the event waits for it instead of being mailed now
+			if _, err := s.Store.AddDigestItem(ctx, e.Tenant.ID, f.User.ID, e.Issue.ID, e.Kind, text, key); err != nil {
+				s.Log.Error("notify: digest", "err", err)
+			}
+		} else if email {
 			body := fmt.Sprintf("%s\n\n%s\n\nZobacz sprawę: %s\n\n-- \nDostajesz tę wiadomość z Domofonu wspólnoty %s.\n"+
 				"Zmień powiadomienia: %s/%s/ustawienia (obserwowanie sprawy wyłączysz dzwoneczkiem na jej stronie).\n",
 				text, quoteBody(e.Entry.Body), link, e.Tenant.Name, s.Cfg.BaseURL, e.Tenant.Slug)
@@ -514,6 +529,8 @@ func (s *Server) runJob(ctx context.Context, j store.Job) error {
 			return err
 		}
 		s.notify(ctx, event{Kind: "manager_reply", Tenant: &t, Issue: issue, Entry: entry, Late: issue.Closed()}, nil)
+	case store.JobPush:
+		return s.sendPush(ctx, j.RefID)
 	case store.JobUnmatchedAlert:
 		in, err := s.Store.InboundByID(ctx, j.TenantID, j.RefID)
 		if err != nil {

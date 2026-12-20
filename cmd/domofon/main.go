@@ -4,7 +4,7 @@
 //	domofon tenant-create <slug> "<name>" <manager e-mail> [allowed domain]
 //	domofon tenant-admin <slug> <user e-mail>
 //	domofon superadmin <user e-mail> "<first name>" "<last name>"
-//	domofon backup <path>
+//	domofon backup <path>   (database copy; attachments to <path>.files/)
 package main
 
 import (
@@ -24,6 +24,7 @@ import (
 	"github.com/mleczakm/domofon/internal/auth"
 	"github.com/mleczakm/domofon/internal/config"
 	"github.com/mleczakm/domofon/internal/mail"
+	"github.com/mleczakm/domofon/internal/push"
 	"github.com/mleczakm/domofon/internal/store"
 	"github.com/mleczakm/domofon/internal/web"
 )
@@ -39,6 +40,14 @@ func main() {
 }
 
 func run(log *slog.Logger, args []string) error {
+	if len(args) > 0 && args[0] == "vapid-keys" { // needs neither the configuration nor the database
+		pub, priv, err := push.GenerateKeys()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", pub, priv)
+		return nil
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -55,6 +64,12 @@ func run(log *slog.Logger, args []string) error {
 		return err
 	}
 	defer st.Close()
+	if cfg.FilesDir != "" {
+		st.FilesDir = cfg.FilesDir
+	}
+	if err := os.MkdirAll(st.FilesDir, 0o750); err != nil {
+		return err
+	}
 
 	cmd := "serve"
 	if len(args) > 0 {
@@ -71,11 +86,56 @@ func run(log *slog.Logger, args []string) error {
 		return superadmin(ctx, st, args)
 	case "dev-seed":
 		return devSeed(ctx, cfg, st)
+	case "restore-check":
+		if len(args) != 1 {
+			return errors.New("usage: domofon restore-check <backup>")
+		}
+		rep, err := store.RestoreCheck(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("integrity: %s, foreign key problems: %d, attachments read: %d/%d\n", rep.Integrity, rep.ForeignKeyIssues, rep.AttachmentsRead, rep.Attachments)
+		for _, p := range rep.Problems {
+			fmt.Println("problem:", p)
+		}
+		if !rep.OK() {
+			return errors.New("the backup did not pass the check")
+		}
+		return nil
+	case "retention-preview":
+		n, err := st.PurgeRawMail(ctx, cfg.RawMailRetentionDays, true)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("raw messages that would be emptied (older than %d days): %d\n", cfg.RawMailRetentionDays, n)
+		return nil
+	case "demo-reset":
+		if err := st.ResetDemo(ctx); err != nil {
+			return err
+		}
+		fmt.Println("demonstration community reset")
+		return nil
 	case "backup":
 		if len(args) != 1 {
 			return errors.New("usage: domofon backup <path>")
 		}
-		return st.Backup(ctx, args[0])
+		if err := st.Backup(ctx, args[0]); err != nil {
+			return err
+		}
+		// the attachments go next to the database copy: <path>.files/
+		n, err := st.BackupFiles(ctx, args[0]+".files")
+		if err != nil {
+			return err
+		}
+		var size int64
+		if fi, err := os.Stat(args[0]); err == nil {
+			size = fi.Size()
+		}
+		if err := st.RecordBackup(ctx, size, n); err != nil {
+			return err
+		}
+		fmt.Printf("database copy %s, %d attachment files in %s.files\n", args[0], n, args[0])
+		return nil
 	}
 	return fmt.Errorf("unknown command %q", cmd)
 }
@@ -95,6 +155,10 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.S
 	go sender.Run(ctx)
 	go srv.RunDispatcher(ctx)
 	go srv.RunJobs(ctx)
+	go srv.RunReminders(ctx)
+	go srv.RunDigest(ctx)
+	go srv.RunRetention(ctx)
+	go srv.RunAnnouncements(ctx)
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()

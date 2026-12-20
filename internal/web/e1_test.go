@@ -516,7 +516,7 @@ func TestRevokedAccessEndsTheOpenStream(t *testing.T) {
 	}
 	ctx := context.Background()
 	m, _ := e.st.Membership(ctx, tw.tenant.ID, userID(e, tw.email("marta")))
-	if code, _ := tw.admin.post(fmt.Sprintf("/dom/admin/czlonkowie/%d", m.ID), url.Values{"decision": {"block"}}); code != http.StatusOK {
+	if code, _ := tw.admin.post(fmt.Sprintf("/dom/admin/czlonkowie/%d", m.ID), url.Values{"decision": {"block"}, "confirm": {"1"}}); code != http.StatusOK {
 		t.Fatal(code)
 	}
 	select {
@@ -736,8 +736,8 @@ func TestClosingNeedsConfirmationAndNothingComesBackAfterARestart(t *testing.T) 
 	if e.transport.threaded("dom") != 0 {
 		t.Fatal("a cancelled message was sent after the restart")
 	}
-	// the editor is closed on the server too
-	if code, _ := tw.jan.post("/dom/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Jeszcze jedno pytanie."}}); code != http.StatusOK {
+	// the editor is closed on the server too (422 with the typed text, not a lost form)
+	if code, _ := tw.jan.post("/dom/sprawy/1/wpisy", url.Values{"kind": {"to_manager"}, "body": {"Jeszcze jedno pytanie."}}); code != http.StatusUnprocessableEntity {
 		t.Fatal(code)
 	}
 	var n int

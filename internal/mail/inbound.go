@@ -18,6 +18,7 @@ import (
 	"github.com/emersion/go-msgauth/dkim"
 
 	"github.com/mleczakm/domofon/internal/auth"
+	"github.com/mleczakm/domofon/internal/files"
 	"github.com/mleczakm/domofon/internal/store"
 )
 
@@ -30,7 +31,19 @@ type Parsed struct {
 	InReplyTo  []string
 	References []string
 	Body       string // reply text without quoted history
+	Files      []InFile
 }
+
+// InFile is an attachment of a received e-mail, as sent (not yet checked).
+type InFile struct {
+	Name string
+	MIME string // declared by the sender
+	Data []byte
+	Cut  bool // longer than MaxInFile: only the beginning was read
+}
+
+// MaxInFile is the most read from one attachment of a received mail.
+const MaxInFile = 12 << 20
 
 // MaxRawSize is the largest e-mail accepted from the webhook.
 const MaxRawSize = 15 << 20
@@ -66,9 +79,23 @@ func Parse(raw []byte) (Parsed, error) {
 			}
 			return p, err
 		}
+		if ah, ok := part.Header.(*gomail.AttachmentHeader); ok {
+			if len(p.Files) >= 20 { // a mail with this many files is not a reply to read
+				continue
+			}
+			name, _ := ah.Filename()
+			ct, _, _ := ah.ContentType()
+			b, _ := io.ReadAll(io.LimitReader(part.Body, MaxInFile+1))
+			f := InFile{Name: name, MIME: ct, Data: b}
+			if len(b) > MaxInFile {
+				f.Cut, f.Data = true, nil
+			}
+			p.Files = append(p.Files, f)
+			continue
+		}
 		ih, ok := part.Header.(*gomail.InlineHeader)
 		if !ok {
-			continue // attachments are not stored yet
+			continue
 		}
 		ct, _, _ := ih.ContentType()
 		b, _ := io.ReadAll(io.LimitReader(part.Body, 2<<20))
@@ -206,6 +233,7 @@ type Result struct {
 	Late       bool    // a reply to a closed issue
 	Restricted bool    // concerns a private issue: administrators do not see the text
 	Candidates []int64 // communities an ambiguous mail could belong to
+	Skipped    int     // attachments that were not stored (see the attachments of the entry)
 }
 
 // Receiver attaches manager replies to issues.
@@ -224,7 +252,16 @@ func (rc *Receiver) Handle(ctx context.Context, d Delivery) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("parse: %w", err)
 	}
+	// an answer to the test mail of the community only confirms the mail path: no issue, no entry
+	if ok, err := rc.Store.MarkMailTestReplied(ctx, append(append([]string{}, p.InReplyTo...), p.References...)); err != nil {
+		return Result{}, err
+	} else if ok {
+		return Result{Status: "ignored", Note: "odpowiedź na test poczty wspólnoty"}, nil
+	}
 	res := rc.match(ctx, d, p)
+	if res.Tenant.ID > 0 && rc.Store.IsDemo(ctx, res.Tenant.ID) { // the demonstration community has no real mail
+		res = Result{Status: "ignored", Note: "wspólnota demonstracyjna nie przyjmuje poczty"}
+	}
 	in := store.InMail{
 		MessageID: p.MessageID, EnvelopeTo: d.EnvelopeTo, From: p.From, Subject: p.Subject, Body: p.Body, Raw: d.Raw,
 		TenantID: res.Tenant.ID, IssueID: res.Issue.ID, Status: res.Status, Note: res.Note,
@@ -238,6 +275,9 @@ func (rc *Receiver) Handle(ctx context.Context, d Delivery) (Result, error) {
 		return Result{Status: "duplicate"}, nil
 	}
 	res.Entry, res.Late, res.InboundID = out.Entry, out.Late, out.ID
+	if res.Status == "matched" && out.Entry.ID > 0 {
+		res.Skipped = rc.keepFiles(ctx, res, p.Files)
+	}
 	rc.Log.Info("inbound mail", "status", res.Status, "from", p.From, "tenant", res.Tenant.Slug, "issue", res.Issue.Number, "note", res.Note)
 	return res, nil
 }
@@ -350,4 +390,51 @@ func (rc *Receiver) matchBySubject(ctx context.Context, p Parsed) (store.Tenant,
 		return accepting[0], Ref{}, false, nil
 	}
 	return store.Tenant{}, Ref{}, false, accepting
+}
+
+// keepFiles stores the manager's attachments that pass the checks (type by content, size, at most
+// files.MaxFiles, cleaned of metadata) and records the others as skipped with the reason, so the
+// page can say that a file arrived and was not kept. It returns how many were skipped.
+func (rc *Receiver) keepFiles(ctx context.Context, res Result, in []InFile) int {
+	skipped, kept := 0, 0
+	var total int64
+	for _, f := range in {
+		name := files.DisplayName(f.Name)
+		reason := ""
+		var clean files.Clean
+		switch {
+		case f.Cut:
+			reason = "za duży"
+		case kept >= files.MaxFiles:
+			reason = "za dużo plików"
+		default:
+			var err error
+			clean, err = files.Sanitize(f.Name, f.Data)
+			switch {
+			case err == nil && total+int64(len(clean.Data)) > files.MaxTotalSize:
+				reason = "za duży"
+			case err == files.ErrType:
+				reason = "nieobsługiwany typ"
+			case err == files.ErrTooBig, err == files.ErrPixels:
+				reason = "za duży"
+			case err != nil:
+				reason = "nie można odczytać"
+			}
+		}
+		if reason != "" {
+			skipped++
+			if err := rc.Store.SaveInbound(ctx, res.Tenant.ID, res.Issue.ID, res.Entry.ID, name, "", nil, reason); err != nil {
+				rc.Log.Error("record skipped attachment", "err", err)
+			}
+			continue
+		}
+		if err := rc.Store.SaveInbound(ctx, res.Tenant.ID, res.Issue.ID, res.Entry.ID, clean.Name, clean.MIME, clean.Data, ""); err != nil {
+			rc.Log.Error("store attachment", "err", err)
+			skipped++
+			continue
+		}
+		kept++
+		total += int64(len(clean.Data))
+	}
+	return skipped
 }

@@ -186,7 +186,8 @@ func (s *Server) takeFlash(w http.ResponseWriter, r *http.Request) string {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -235,6 +236,19 @@ func (s *Server) allow(w http.ResponseWriter, r *http.Request, action string, bu
 }
 
 // safeNext keeps redirects on this site.
+// safeNextIn is safeNext limited to the pages of one community: "/slug" or "/slug/…".
+func safeNextIn(slug, v string) string {
+	v = safeNext(v)
+	if v == "" {
+		return ""
+	}
+	prefix := "/" + slug
+	if v == prefix || strings.HasPrefix(v, prefix+"/") || strings.HasPrefix(v, prefix+"?") {
+		return v
+	}
+	return ""
+}
+
 func safeNext(v string) string {
 	if strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") && !strings.HasPrefix(v, "/\\") {
 		return v

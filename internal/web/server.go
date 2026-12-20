@@ -6,6 +6,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/mleczakm/domofon/internal/config"
 	"github.com/mleczakm/domofon/internal/mail"
+	"github.com/mleczakm/domofon/internal/push"
 	"github.com/mleczakm/domofon/internal/store"
 )
 
@@ -41,6 +43,7 @@ type Server struct {
 	wakeDispatch chan struct{}
 	wakeJobs     chan struct{}
 
+	push      *push.Sender // nil when Web Push is off
 	tpl       *templates
 	limiter   *limiter
 	lastMail  atomic.Int64
@@ -68,6 +71,13 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) (*Server, error) 
 		startedAt:    time.Now(),
 	}
 	s.Receiver = &mail.Receiver{Store: st, Addr: s.Addr, DKIM: mail.VerifyDKIM, Log: log}
+	if cfg.WebPush {
+		pc := push.Config{Public: cfg.VAPIDPublic, Private: cfg.VAPIDPrivate, Subject: cfg.VAPIDSubject}
+		if err := pc.Valid(); err != nil {
+			return nil, fmt.Errorf("WEBPUSH_ENABLED is set but: %w", err)
+		}
+		s.push = &push.Sender{Config: pc}
+	}
 	return s, nil
 }
 
@@ -76,8 +86,8 @@ func (s *Server) MailSent(t time.Time) { s.lastMail.Store(t.Unix()) }
 
 // reserved slugs cannot be community names because they are routes or files.
 var reserved = map[string]bool{
-	"static": true, "healthz": true, "hooks": true, "logowanie": true, "wyloguj": true, "konto": true,
-	"potwierdz": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
+	"static": true, "healthz": true, "hooks": true, "logowanie": true, "weryfikacja": true, "wyloguj": true, "konto": true,
+	"potwierdz": true, "push": true, "demo": true, "superadmin": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
 	"favicon.ico": true, "robots.txt": true, "polityka-prywatnosci": true, "regulamin": true,
 }
 
@@ -114,47 +124,104 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/konto/wspolnoty", s.createTenant)
 	r.Get("/konto/poczta", s.ambiguousMail)
 	r.Post("/konto/poczta/{id}", s.resolveAmbiguousMail)
+	r.Get("/konto/dane", s.exportData)
+	r.Post("/konto/usun", s.deleteAccount)
 	r.Get("/konto/haslo", s.passwordForm)
 	r.Post("/konto/haslo", s.changePassword)
 	r.Get("/potwierdz/{token}", s.verifyEmail)
+	r.Post("/weryfikacja/ponow", s.resendByEmail)
 	r.Get("/haslo", s.resetRequestForm)
 	r.Post("/haslo", s.resetRequest)
 	r.Get("/haslo/{token}", s.resetForm)
 	r.Post("/haslo/{token}", s.reset)
 	r.Post("/hooks/email", s.emailWebhook)
+	r.Get("/push/klucz", s.pushKey)
+	r.Post("/demo/start", s.startDemo)
+	r.Post("/superadmin/demo/reset", s.resetDemo)
+	r.Get("/sw.js", s.serviceWorker)
 
 	r.Route("/{tenant}", func(r chi.Router) {
 		r.Use(s.loadTenant)
 		r.Get("/", s.tenantHome)
+		r.Get("/dolacz/{kod}", s.joinInvite)
 		r.Get("/rejestracja", s.registerForm)
 		r.Post("/rejestracja", s.register)
 		r.Get("/oczekiwanie", s.pending)
+		r.Post("/oczekiwanie/popraw", s.correctMembership)
+		r.Post("/oczekiwanie/kontakt", s.contactAdmins)
+		r.Post("/weryfikacja/ponow", s.resendOwn)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireMember)
 			r.Get("/sprawy/nowa", s.newIssueForm)
 			r.Post("/sprawy/nowa", s.createIssue)
+			r.Post("/sprawy/podglad", s.previewNewIssue)
+			r.Get("/sprawy/podobne", s.similarIssues)
+			r.Get("/push", s.listPush)
+			r.Post("/push", s.registerPush)
+			r.Post("/push/usun", s.removePush)
+			r.Get("/ogloszenia", s.listAnnouncements)
+			r.Get("/ogloszenia/{id}", s.showAnnouncement)
+			r.Get("/szkice", s.listDrafts)
+			r.Get("/szkice/{scope}", s.getDraft)
+			r.Post("/szkice/{scope}", s.saveDraft)
+			r.Post("/szkice/{scope}/usun", s.deleteDraft)
+			r.Post("/zalaczniki", s.uploadAttachment)
+			r.Post("/zalaczniki/{id}/usun", s.removeAttachment)
+			r.Get("/zalaczniki/{id}", s.downloadAttachment)
 			r.Get("/sprawy/{n}", s.showIssue)
 			r.Post("/sprawy/{n}/wpisy", s.addEntry)
+			r.Post("/sprawy/{n}/podglad", s.previewEntry)
 			r.Post("/sprawy/{n}/obserwuj", s.toggleFollow)
 			r.Post("/sprawy/{n}/popieram", s.toggleSupport)
 			r.Post("/sprawy/{n}/status", s.setStatus)
+			r.Get("/sprawy/{n}/przypomnienia", s.reminders)
+			r.Post("/sprawy/{n}/ponaglenie", s.nudge)
+			r.Post("/sprawy/{n}/ponaglenie/podglad", s.nudge)
+			r.Post("/sprawy/{n}/eskalacja", s.escalate)
+			r.Post("/sprawy/{n}/eskalacja/podglad", s.escalate)
 			r.Post("/sprawy/{n}/wiadomosci/{id}/reakcja", s.react)
 			r.Post("/sprawy/{n}/wiadomosci/{id}/wyslij", s.sendNow)
 			r.Post("/sprawy/{n}/wiadomosci/{id}/wycofaj", s.withdraw)
 			r.Post("/sprawy/{n}/wiadomosci/{id}/ponow", s.retryMessage)
 			r.Get("/ustawienia", s.settings)
 			r.Post("/ustawienia", s.saveSettings)
+			r.Get("/ustawienia/skrot", s.digestPreview)
 			r.Get("/powiadomienia", s.notifications)
 			r.Post("/powiadomienia/przeczytane", s.markRead)
 			r.Get("/zdarzenia", s.events)
 			r.Group(func(r chi.Router) {
 				r.Use(s.requireAdmin)
 				r.Get("/admin", s.adminHome)
+				r.Get("/admin/czlonkowie", s.memberList)
+				r.Get("/admin/oczekujace", s.waitingList)
 				r.Post("/admin/czlonkowie/{id}", s.decideMember)
+				r.Get("/admin/czlonkowie/{id}/skutki", s.memberConsequences)
+				r.Get("/admin/dziennik", s.adminLog)
+				r.Get("/admin/kolejka", s.queueJSON)
+				r.Post("/admin/kolejka/{entryID}/ponow", s.retryFromQueue)
+				r.Get("/admin/gotowosc", s.readinessJSON)
 				r.Post("/admin/poczta/{id}", s.resolveMail)
 				r.Get("/admin/poczta", s.mailLog)
 				r.Get("/admin/poczta/{id}/podglad", s.previewMail)
 				r.Post("/admin/ustawienia", s.saveTenantSettings)
+				r.Post("/admin/ogloszenia", s.createAnnouncement)
+				r.Post("/admin/ogloszenia/{id}", s.editAnnouncement)
+				r.Post("/admin/ogloszenia/{id}/podglad", s.previewAnnouncement)
+				r.Post("/admin/ogloszenia/{id}/publikuj", s.publishAnnouncement)
+				r.Post("/admin/ogloszenia/{id}/przypnij", s.pinAnnouncement)
+				r.Post("/admin/ogloszenia/{id}/archiwizuj", s.archiveAnnouncement)
+				r.Post("/admin/czlonkowie/{id}/anonimizuj", s.anonymizeMember)
+				r.Get("/admin/statystyki", s.statistics)
+				r.Get("/admin/diagnostyka", s.diagnostics)
+				r.Get("/admin/start", s.adminStart)
+				r.Get("/admin/test-poczty", s.mailTestState)
+				r.Post("/admin/test-poczty", s.startMailTest)
+				r.Get("/admin/zaproszenia", s.listInvites)
+				r.Post("/admin/zaproszenia", s.createInvite)
+				r.Post("/admin/zaproszenia/{id}/uniewaznij", s.revokeInvite)
+				r.Get("/admin/lokale", s.listUnits)
+				r.Post("/admin/lokale/import", s.importUnits)
+				r.Post("/admin/lokale/{lokal}/najemca", s.changeTenant)
 			})
 		})
 	})
