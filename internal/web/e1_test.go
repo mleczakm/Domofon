@@ -809,8 +809,10 @@ func TestTwoCommunitiesOfOneManagerDoNotSwapMail(t *testing.T) {
 	ctx := context.Background()
 	a := e.town("alfa", "zarzadca@administrator24.pl", "administrator24.pl", "admin@alfa.example.com")
 	b := e.town("beta", "zarzadca@administrator24.pl", "administrator24.pl", "admin@beta.example.com")
+	c := e.town("gamma", "inny@example.com", "", "admin@gamma.example.com")
 	a.newIssue(a.jan, "Brama w Alfie", "all", "now")
 	b.newIssue(b.jan, "Brama w Becie", "all", "now")
+	c.newIssue(c.jan, "Brama w Gammie", "all", "now")
 	manager := "From: Robert <zarzadca@administrator24.pl>\r\n"
 	// no thread header, but the subject names the community: only Beta gets it
 	if _, out := e.webhook("sprawy@domofon.mleczki.pl", manager+"Subject: Re: [Beta #1] Brama w Becie\r\nMessage-ID: <t1@administrator24.pl>\r\n\r\nBeta: serwis jutro."); !strings.Contains(out, "matched") {
@@ -853,6 +855,12 @@ func TestTwoCommunitiesOfOneManagerDoNotSwapMail(t *testing.T) {
 	}
 	if _, list := sb.get("/konto/poczta"); !strings.Contains(list, "Serwis w środę") || !strings.Contains(list, "alfa") {
 		t.Fatalf("queue: %s", list)
+	}
+	if code, page := sb.getAs("/konto/poczta", "text/html"); code != http.StatusOK || !strings.Contains(page, "Sprawdź podgląd i odbiorców") || strings.Contains(page, `value="gamma"`) {
+		t.Fatalf("HTML queue: %d %s", code, page)
+	}
+	if code, _ := sb.getAs(fmt.Sprintf("/konto/poczta/%d/podglad?tenant=gamma&issue=1", in.ID), "text/html"); code != http.StatusNotFound {
+		t.Fatalf("preview allowed an unrelated community: %d", code)
 	}
 	// without the preview nothing is attached: the browser is sent to the preview page
 	var needs struct{ Error, Preview string }

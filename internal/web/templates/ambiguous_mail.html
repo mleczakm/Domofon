@@ -1,0 +1,14 @@
+{{define "content"}}
+{{$csrf := .CSRF}}
+<a href="/konto?lista=1">← Wróć do konta</a>
+<h1>Nieprzypisana poczta wielu wspólnot</h1>
+<p>Te wiadomości mogą dotyczyć więcej niż jednej wspólnoty. Sprawdź treść, wspólnotę, sprawę i odbiorców przed przypisaniem.</p>
+{{range .Data}}
+<article class="card stack"><h2>{{.subject}}</h2><p class="muted">Od: {{.from}} · {{.received_at}}</p><p>{{.body}}</p>
+<form class="stack" method="get" action="/konto/poczta/{{.id}}/podglad">
+<div class="field"><label for="tenant-{{.id}}">Wspólnota</label><select id="tenant-{{.id}}" name="tenant" required><option value="">Wybierz wspólnotę</option>{{range .candidates}}<option value="{{.}}">{{.}}</option>{{end}}</select></div>
+<div class="field"><label for="issue-{{.id}}">Numer sprawy</label><input id="issue-{{.id}}" type="number" min="1" name="issue" required></div>
+<div><button class="btn primary" type="submit">Sprawdź podgląd i odbiorców</button></div></form>
+<form method="post" action="/konto/poczta/{{.id}}">{{template "csrf" $csrf}}<button class="btn" type="submit" name="action" value="ignore">Pomiń wiadomość</button></form></article>
+{{else}}<p class="card muted">Nie ma wiadomości do sprawdzenia.</p>{{end}}
+{{end}}

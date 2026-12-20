@@ -28,14 +28,35 @@ func (s *Store) IssueOfExt(ctx context.Context, provider, extID string) (tenantI
 	return tenantID, issueID, notFound(err)
 }
 
-// ClaimExtEvent records an event of the provider; it reports false when it was imported before.
-func (s *Store) ClaimExtEvent(ctx context.Context, provider, eventID string, issueID int64) (bool, error) {
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO ext_events (provider, event_id, issue_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, provider, eventID, issueID, s.ts())
+// RecordExtEvent atomically records an event and its reply and notification job, so a retry after
+// failure cannot lose the reply or create it twice.
+func (s *Store) RecordExtEvent(ctx context.Context, provider, eventID string, tenantID, issueID int64, note string) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n == 1, nil
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO ext_events (provider, event_id, issue_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, provider, eventID, issueID, s.ts())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return false, err
+	}
+	if note != "" {
+		entryID, _, err := s.addReply(ctx, tx, tenantID, issueID, "Zarządca (system zewnętrzny)", note)
+		if err != nil {
+			return false, err
+		}
+		if err := s.insertJob(ctx, tx, JobReplyNotify, tenantID, entryID); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // ExtLinkRow is an issue of a community that was sent to a provider.

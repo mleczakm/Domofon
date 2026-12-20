@@ -46,7 +46,7 @@ func TestPushRetriesWithoutCreatingDuplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, err := a.Push(ctx, ten.ID, issue.ID)
-	if err != nil || id != "SIM-0001" {
+	if err != nil || id != fmt.Sprintf("SIM-domofon-%d-%d", ten.ID, issue.ID) {
 		t.Fatalf("push: %q %v", id, err)
 	}
 	if again, _ := a.Push(ctx, ten.ID, issue.ID); again != id || sim.Created != 1 {
@@ -103,4 +103,44 @@ func TestImportIsIdempotent(t *testing.T) {
 		t.Fatalf("replies: %d", replies)
 	}
 	_ = fmt.Sprint
+}
+
+func TestImportRetriesAfterFailedEntryAndSimulatorRestart(t *testing.T) {
+	st, ten, issue, _ := setup(t)
+	ctx := context.Background()
+	sim := &Simulator{}
+	a := &Adapter{Store: st, Provider: sim}
+	extID, err := a.Push(ctx, ten.ID, issue.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sim.Answer("e-retry", extID, "Naprawa w piątek.")
+	if _, err := st.DB.Exec(`CREATE TRIGGER reject_test_reply BEFORE INSERT ON entries WHEN NEW.kind='manager_reply' BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ImportForTenant(ctx, "", ten.ID); err == nil {
+		t.Fatal("expected failure")
+	}
+	var n int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM ext_events WHERE event_id='e-retry'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("event committed on failure: %d %v", n, err)
+	}
+	if _, err := st.DB.Exec(`DROP TRIGGER reject_test_reply`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := a.ImportForTenant(ctx, "", ten.ID); err != nil || n != 1 {
+		t.Fatalf("retry: %d %v", n, err)
+	}
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind='reply_notify'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("notification job: %d %v", n, err)
+	}
+	other, _, err := st.CreateIssue(ctx, ten.ID, issue.Author, "Inna sprawa", "inne", "all", "Treść innej sprawy.", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Provider = &Simulator{}
+	otherID, err := a.Push(ctx, ten.ID, other.ID)
+	if err != nil || otherID == extID {
+		t.Fatalf("restart caused duplicate ID: %q, %v", otherID, err)
+	}
 }

@@ -1,4 +1,4 @@
-{{define "head"}}<script src="/static/drafts.js" defer></script>{{end}}
+{{define "head"}}<script src="/static/drafts.js" defer></script><script src="/static/reminders.js" defer></script>{{end}}
 {{define "content"}}
 {{$d := .Data}}{{$i := .Data.Issue}}{{$slug := .Tenant.Slug}}
 <div class="stack" style="gap:10px">
@@ -35,6 +35,12 @@
 </section>{{end}}
 </div>
 <aside>
+<section class="card stack" data-reminder-panel data-base="/{{$slug}}/sprawy/{{$i.Number}}" hidden>
+<h2 style="font-size:17px">Oczekiwanie na zarządcę</h2><p data-reminder-status role="status" aria-live="polite"></p>
+<div data-reminder-actions hidden><label for="reminder-note">Dopisek do wiadomości (opcjonalnie)</label><textarea id="reminder-note" maxlength="1000" rows="3"></textarea>
+<div class="row"><button class="btn" type="button" data-reminder-preview="ponaglenie" hidden>Podgląd ponaglenia</button><button class="btn" type="button" data-reminder-preview="eskalacja" hidden>Podgląd eskalacji</button></div>
+<div class="notice stack" data-reminder-preview-box hidden><p data-reminder-scope></p><p><b>Do:</b> <span data-reminder-to></span><br><b>Temat:</b> <span data-reminder-subject></span></p><pre data-reminder-body style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><button class="btn primary" type="button" data-reminder-send>Potwierdź i wyślij</button></div>
+</div>{{template "csrf" .CSRF}}</section>
 <section class="card stack">
 <form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/obserwuj">{{template "csrf" .CSRF}}<button class="btn toggle follow" data-follow-button type="submit" aria-pressed="{{$i.Following}}">{{template "bellicon"}}{{if $i.Following}}Obserwujesz{{else}}Obserwuj sprawę{{end}}</button></form>
 {{if eq $i.Source "manager"}}<p class="hint">Chcesz obserwować wszystkie nowe wiadomości od zarządcy? Włącz je w <a href="/{{$slug}}/ustawienia">ustawieniach powiadomień</a>.</p>{{end}}

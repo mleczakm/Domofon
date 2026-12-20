@@ -12,7 +12,7 @@ const jsQR = require('jsqr');
 const repo = path.resolve(__dirname, '../..');
 const url = 'http://127.0.0.1:18472';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'domofon-ui-'));
-const env = { ...process.env, APP_ENV: 'development', DATABASE_PATH: path.join(temp, 'test.db'), ADDR: '127.0.0.1:18472', BASE_URL: url, FILES_DIR: path.join(temp, 'files'), WEBPUSH_ENABLED: '0', DEMO_ENABLED: '0' };
+const env = { ...process.env, APP_ENV: 'development', DATABASE_PATH: path.join(temp, 'test.db'), ADDR: '127.0.0.1:18472', BASE_URL: url, FILES_DIR: path.join(temp, 'files'), WEBPUSH_ENABLED: '0', DEMO_ENABLED: '0', EXTSYS_ENABLED: '1' };
 for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'SUPERADMIN_EMAIL', 'SUPERADMIN_NAME', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT']) delete env[key];
 async function login(page, email) {
   await page.goto(url + '/logowanie');
@@ -64,7 +64,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await initial.goto(url+'/konto?lista=1');
     assert.ok(await initial.getByRole('heading',{name:'Twoje wspólnoty'}).isVisible());
     assert.equal(await initial.getByRole('link',{name:'Pobierz moje dane (JSON)'}).count(),0);
-    assert.equal(await initial.getByLabel('Aktualne hasło').count(),0);
+    assert.ok(await initial.getByLabel('Aktualne hasło').isHidden());
     await initial.getByRole('link',{name:'Ustawienia konta'}).click();
     assert.ok(await initial.getByRole('heading',{name:'Ustawienia konta'}).isVisible());
     assert.equal(await initial.getByRole('heading',{name:'Twoje wspólnoty'}).count(),0);
@@ -76,7 +76,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     }
     await initial.getByText('Twoje dane',{exact:true}).click();
     assert.ok(await initial.getByRole('link',{name:'Pobierz moje dane (JSON)'}).isVisible());
-    assert.equal(await initial.getByLabel('Aktualne hasło').count(),0);
+    assert.ok(await initial.getByLabel('Aktualne hasło').isHidden());
     const exported=await initial.request.get(url+'/konto/dane');
     assert.equal(exported.status(),200);
     const exportedData=await exported.json();
@@ -571,6 +571,10 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     const previewURL=await previewLink.getAttribute('href');
     const previewResponse=await reviewNoJS.request.get(url+previewURL);
     assert.equal(previewResponse.status(),200); assert.equal((await previewResponse.json()).issue,1);
+    await previewLink.click();
+    assert.ok(await reviewNoJS.getByRole('heading',{name:'Podgląd przypisania e-maila'}).isVisible());
+    assert.ok(await reviewNoJS.getByRole('button',{name:'Przypnij i powiadom'}).isVisible());
+    assert.ok(await reviewNoJS.getByText('Testowa treść odpowiedzi zarządcy.',{exact:false}).isVisible());
     await reviewNoJS.close();
     const review=await browser.newPage({viewport:{width:390,height:844},storageState:adminState});
     await review.goto(url+'/slowackiego2/admin');
@@ -699,6 +703,28 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(data.can_nudge,false,'świeżo dostarczona wiadomość nie powinna kwalifikować się do ponaglenia');
       } finally { await page.close(); }
     });
+    await t.test('U14: podgląd ponaglenia wymaga potwierdzenia i nie wysyła sam', async () => {
+      const fixture=path.join(__dirname,'reminder-old-fixture.py');
+      const count=mode=>Number(execFileSync('python3',[fixture,env.DATABASE_PATH,String(oldestNumber),mode],{encoding:'utf8'}).trim());
+      const before=count('prepare');
+      const page=await browser.newPage({storageState:adminState});
+      try {
+        await page.goto(url+'/slowackiego2/sprawy/'+oldestNumber);
+        const panel=page.locator('[data-reminder-panel]');
+        await panel.getByRole('button',{name:'Podgląd eskalacji'}).click();
+        await panel.getByText('eskalacja@example.com',{exact:false}).first().waitFor();
+        assert.equal(count('read'),before,'podgląd eskalacji nie powinien tworzyć wiadomości');
+        await panel.getByRole('button',{name:'Podgląd ponaglenia'}).click();
+        await panel.getByText('Sprawdź wiadomość przed potwierdzeniem.').waitFor();
+        assert.equal(count('read'),before,'podgląd nie powinien tworzyć wiadomości');
+        await panel.locator('#reminder-note').fill('Prosimy o odpowiedź.');
+        assert.ok(await panel.getByRole('button',{name:'Potwierdź i wyślij'}).isHidden());
+        await panel.getByRole('button',{name:'Podgląd ponaglenia'}).click();
+        await panel.getByRole('button',{name:'Potwierdź i wyślij'}).click();
+        await panel.getByText('Przyjęto żądanie.',{exact:false}).waitFor();
+        assert.equal(count('read'),before+1,'potwierdzenie powinno utworzyć jeden wpis');
+      } finally { await page.close(); }
+    });
     await t.test('U02: kolejka nie ujawnia zdarzenia prywatnej sprawy', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
@@ -792,18 +818,32 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
       const page=await browser.newPage();
       try { await page.goto(url+'/'); assert.equal(await page.getByRole('button',{name:'Wypróbuj demo'}).count(),0); } finally { await page.close(); }
     });
-    await t.test('U23: ustawienia wskazują kontakt zamiast niebezpiecznej anonimizacji', async () => {
+    await t.test('U23: usunięcie konta wymaga hasła, podglądu i potwierdzenia', async () => {
       const page=await browser.newPage();
       try {
         await login(page,'tomasz@example.com');
         await page.goto(url+'/konto?lista=1');
-        assert.equal(await page.getByLabel('Aktualne hasło').count(),0);
+        assert.ok(await page.locator('[data-delete-account]').isHidden());
         await page.getByRole('link',{name:'Ustawienia konta'}).click();
         const box=page.locator('[data-delete-account]');
         await box.locator('summary').click();
-        await box.getByText('Samoobsługowe usunięcie jest tymczasowo niedostępne.',{exact:false}).waitFor();
-        assert.equal(await box.getByLabel('Aktualne hasło').count(),0);
-        assert.equal(await box.getByRole('link',{name:'Kontakt w sprawie danych'}).getAttribute('href'),'/#kontakt');
+        await box.getByLabel('Aktualne hasło').fill('błędne hasło');
+        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
+        await box.getByText('Podaj swoje aktualne hasło.').waitFor();
+        await box.getByLabel('Aktualne hasło').fill('domofon-dev-haslo');
+        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
+        await box.getByText('Konto zostanie zanonimizowane i nie da się go odzyskać.',{exact:false}).waitFor();
+        const remove=box.getByRole('button',{name:'Usuń moje konto'});
+        assert.ok(await remove.isDisabled());
+        await box.getByLabel('Rozumiem, że usunięcia konta nie da się cofnąć').check();
+        assert.ok(await remove.isEnabled());
+        await box.getByLabel('Aktualne hasło').fill('zmienione');
+        assert.ok(await remove.isHidden(), 'zmiana hasła musi unieważnić podgląd');
+        await box.getByLabel('Aktualne hasło').fill('domofon-dev-haslo');
+        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
+        await box.getByLabel('Rozumiem, że usunięcia konta nie da się cofnąć').check();
+        await remove.click();
+        await page.waitForURL(url+'/');
       } finally { await page.close(); }
     });
     await t.test('Konto: ustawienia danych nie zasłaniają wspólnot, także u superadministratora', async () => {
@@ -813,14 +853,13 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         await page.goto(url+'/konto?lista=1');
         assert.ok(await page.getByRole('heading',{name:'Wszystkie wspólnoty'}).isVisible());
         assert.equal(await page.getByRole('link',{name:'Pobierz moje dane (JSON)'}).count(),0);
-        assert.ok(await page.locator('[data-delete-account]').isHidden());
+        assert.equal(await page.locator('[data-delete-account]').count(),0);
         await noOverflow(page);
         if(process.env.DOMOFON_UI_SCREENSHOTS){fs.mkdirSync(process.env.DOMOFON_UI_SCREENSHOTS,{recursive:true}); await page.screenshot({path:path.join(process.env.DOMOFON_UI_SCREENSHOTS,'konto-desktop.png'),fullPage:true});}
         await page.getByRole('link',{name:'Ustawienia konta'}).click();
         assert.ok(await page.getByRole('heading',{name:'Ustawienia konta'}).isVisible());
         assert.equal(await page.getByRole('heading',{name:'Wszystkie wspólnoty'}).count(),0);
-        assert.ok(await page.locator('[data-delete-account]').isVisible());
-        assert.equal(await page.locator('[data-delete-account] input').count(),0);
+        assert.equal(await page.locator('[data-delete-account]').count(),0);
         await page.setViewportSize({width:390,height:844}); await noOverflow(page);
         if(process.env.DOMOFON_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.DOMOFON_UI_SCREENSHOTS,'ustawienia-mobile.png'),fullPage:true});
         await page.getByRole('link',{name:'Wróć do konta'}).click();
@@ -845,6 +884,43 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(response.status(),200, 'anonimizacja konta testowego powinna się zakończyć');
         const body=execFileSync('python3',[fixture,env.DATABASE_PATH,'read',id],{encoding:'utf8'}).trim();
         assert.equal(body,'Niezależna wzmianka o osobie Łukasz Żak.', 'wpis imiennika nie powinien zostać zmieniony');
+      } finally { await page.close(); }
+    });
+    await t.test('U25: lokalny symulator działa bez JavaScriptu i bez duplikatów', async () => {
+      const page=await browser.newPage({storageState:adminState,javaScriptEnabled:false,viewport:{width:390,height:844}});
+      try {
+        await page.goto(url+'/slowackiego2/admin/integracja');
+        await page.getByText('To lokalny symulator do prób.',{exact:false}).waitFor();
+        await noOverflow(page);
+        await page.getByLabel('Numer sprawy').fill('1');
+        await page.getByRole('button',{name:'Przekaż do symulatora'}).click();
+        await page.getByText('Sprawa jest powiązana z symulatorem:',{exact:false}).waitFor();
+        const ext=await page.locator('code').first().innerText();
+        await page.getByLabel('Identyfikator symulatora').fill(ext);
+        await page.getByLabel('Unikalny identyfikator zdarzenia').fill('ui-test-1');
+        await page.getByLabel('Treść testowej odpowiedzi').fill('Odpowiedź testowa symulatora.');
+        await page.getByRole('button',{name:'Dodaj odpowiedź do symulatora'}).click();
+        await page.getByRole('button',{name:'Importuj odpowiedzi tej wspólnoty'}).click();
+        await page.getByText('Zaimportowano odpowiedzi: 1.').waitFor();
+        await page.getByRole('button',{name:'Importuj odpowiedzi tej wspólnoty'}).click();
+        await page.getByText('Zaimportowano odpowiedzi: 0.').waitFor();
+      } finally { await page.close(); }
+    });
+    await t.test('U05: kolejka wielu wspólnot wymaga podglądu bez JavaScriptu', async () => {
+      execFileSync('python3',[path.join(__dirname,'ambiguous-mail-fixture.py'),env.DATABASE_PATH]);
+      const page=await browser.newPage({storageState:adminState,javaScriptEnabled:false,viewport:{width:390,height:844}});
+      try {
+        await page.goto(url+'/konto/poczta');
+        const card=page.locator('article').filter({hasText:'Niejednoznaczny test'});
+        await card.getByLabel('Wspólnota').selectOption('slowackiego2');
+        await card.getByLabel('Numer sprawy').fill('1');
+        await noOverflow(page);
+        await card.getByRole('button',{name:'Sprawdź podgląd i odbiorców'}).click();
+        await page.getByRole('heading',{name:'Podgląd przypisania e-maila'}).waitFor();
+        assert.ok(await page.getByText('Powiadomionych osób:',{exact:false}).isVisible());
+        await page.getByRole('button',{name:'Przypnij i powiadom'}).click();
+        await page.getByText('E-mail dopisany do sprawy #1',{exact:false}).waitFor();
+        assert.equal(await page.getByText('Niejednoznaczny test').count(),0);
       } finally { await page.close(); }
     });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }

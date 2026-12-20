@@ -1,8 +1,10 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/mleczakm/domofon/internal/extsys"
 )
@@ -27,6 +29,12 @@ func (s *Server) extState(w http.ResponseWriter, r *http.Request) {
 	links, err := s.Store.ExtLinks(r.Context(), s.ext.Provider.Name(), t.ID)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		v := s.view(w, r, "Symulator integracji", links)
+		v.Nav = "admin"
+		s.render(w, r, http.StatusOK, "integration.html", v)
 		return
 	}
 	out := make([]map[string]any, 0, len(links))
@@ -56,10 +64,10 @@ func (s *Server) extPush(w http.ResponseWriter, r *http.Request) {
 		if state == "fail" {
 			code = http.StatusUnprocessableEntity
 		}
-		writeJSON(w, code, map[string]any{"ok": false, "state": state, "message": err.Error()})
+		s.extResult(w, r, code, map[string]any{"ok": false, "state": state, "message": "Nie udało się przekazać sprawy do symulatora: " + err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": state, "ext_id": id})
+	s.extResult(w, r, http.StatusOK, map[string]any{"ok": true, "state": state, "ext_id": id, "message": "Sprawa jest powiązana z symulatorem: " + id})
 }
 
 // extImport takes the answers waiting at the simulator; running it again adds nothing.
@@ -67,13 +75,13 @@ func (s *Server) extImport(w http.ResponseWriter, r *http.Request) {
 	if !s.extEnabled(w) {
 		return
 	}
-	n, err := s.ext.Import(r.Context(), "")
+	n, err := s.ext.ImportForTenant(r.Context(), "", tenantFrom(r.Context()).ID)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "state": extsys.Classify(err), "message": err.Error()})
+		s.extResult(w, r, http.StatusBadGateway, map[string]any{"ok": false, "state": extsys.Classify(err), "message": err.Error()})
 		return
 	}
 	s.ProcessJobs(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "imported": n})
+	s.extResult(w, r, http.StatusOK, map[string]any{"ok": true, "imported": n, "message": fmt.Sprintf("Zaimportowano odpowiedzi: %d.", n)})
 }
 
 // extSimulate lets the "manager" at the simulator answer (fields ext_id, note, event_id) or makes its next
@@ -92,13 +100,27 @@ func (s *Server) extSimulate(w http.ResponseWriter, r *http.Request) {
 	case "":
 		extID, event := trimForm(r, "ext_id"), trimForm(r, "event_id")
 		if extID == "" || event == "" {
-			jsonError(w, http.StatusUnprocessableEntity, "fields", "Podaj ext_id i event_id.")
+			s.extResult(w, r, http.StatusUnprocessableEntity, map[string]any{"ok": false, "message": "Podaj identyfikator powiązania i zdarzenia."})
 			return
 		}
-		s.sim.Answer(event, extID, trimForm(r, "note"))
+		tenantID, _, err := s.Store.IssueOfExt(r.Context(), s.ext.Provider.Name(), extID)
+		if err != nil || tenantID != tenantFrom(r.Context()).ID {
+			s.extResult(w, r, http.StatusNotFound, map[string]any{"ok": false, "message": "Nie znaleziono powiązania w tej wspólnocie."})
+			return
+		}
+		s.sim.Answer(fmt.Sprintf("%d:%s", tenantID, event), extID, trimForm(r, "note"))
 	default:
-		jsonError(w, http.StatusUnprocessableEntity, "fail", "Nieznany rodzaj błędu.")
+		s.extResult(w, r, http.StatusUnprocessableEntity, map[string]any{"ok": false, "message": "Nieznany rodzaj błędu."})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.extResult(w, r, http.StatusOK, map[string]any{"ok": true, "message": "Zapisano w symulatorze."})
+}
+
+func (s *Server) extResult(w http.ResponseWriter, r *http.Request, status int, result map[string]any) {
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		s.setFlash(w, fmt.Sprint(result["message"]))
+		http.Redirect(w, r, "/"+tenantFrom(r.Context()).Slug+"/admin/integracja", http.StatusSeeOther)
+		return
+	}
+	writeJSON(w, status, result)
 }

@@ -142,14 +142,14 @@ func TestExportAndAnonymization(t *testing.T) {
 	if code := tw.admin.postJSON("/dom/admin/czlonkowie/"+id2s(mem.ID)+"/anonimizuj", url.Values{"confirm": {"1"}}, nil); code != http.StatusOK {
 		t.Fatalf("anonymise: %d", code)
 	}
-	// no copy of the name or address is left in any text, the history stays
+	// The person's own records are anonymized; unrelated recipients' text can remain intact.
 	u, _ := e.st.UserByID(ctx, jan.ID)
 	if u.FirstName == "Jan" || strings.Contains(u.Email, "jan@") || u.PasswordHash != "!" {
 		t.Fatalf("account: %+v", u)
 	}
 	for _, q := range []string{
 		`SELECT COUNT(*) FROM entries WHERE body LIKE '%Jan Test%' OR author_label LIKE '%Jan%'`,
-		`SELECT COUNT(*) FROM outbox WHERE body LIKE '%Jan Test%' OR subject LIKE '%Jan Test%' OR to_addr = 'jan@dom.example.com'`,
+		`SELECT COUNT(*) FROM outbox WHERE to_addr = 'jan@dom.example.com' OR (entry_id IN (SELECT id FROM entries WHERE author_id = ` + id2s(jan.ID) + `) AND (body LIKE '%Jan Test%' OR subject LIKE '%Jan Test%'))`,
 		`SELECT COUNT(*) FROM admin_log WHERE actor_name LIKE '%Jan%' OR target_name LIKE '%Jan%'`,
 		`SELECT COUNT(*) FROM issue_transitions WHERE actor_label LIKE 'Jan%'`,
 		`SELECT COUNT(*) FROM notifications WHERE text LIKE '%Jan Test%' OR user_id = ` + id2s(jan.ID),
@@ -252,6 +252,11 @@ func TestMentionsInOtherPeoplesTextsChangeOnlyWhenAskedFor(t *testing.T) {
 	}
 	issue := tw.issue(1)
 	marta := mustUser(t, e, "marta@dom.example.com")
+	for _, addr := range []string{u.Email, marta.Email} {
+		if _, err := e.st.EnqueueNew(ctx, store.OutMail{To: addr, Subject: "Wiadomość Zuzanna Wyjątkowa", Body: "Wspomina Zuzanna Wyjątkowa.", Kind: "notice", MessageID: "<privacy-" + addr + ">"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := e.st.DB.Exec(`INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, created_at) VALUES (?, ?, 'comment', ?, 'Marta', 'Pisała o tym Zuzanna Wyjątkowa z klatki B.', 'done', ?)`,
 		tw.tenant.ID, issue.ID, marta.ID, store.Format(time.Now())); err != nil {
 		t.Fatal(err)
@@ -270,6 +275,14 @@ func TestMentionsInOtherPeoplesTextsChangeOnlyWhenAskedFor(t *testing.T) {
 	}
 	if !strings.Contains(read(), "Zuzanna Wyjątkowa") {
 		t.Fatalf("somebody else's text changed without being asked: %q", read())
+	}
+	var otherMail string
+	if err := e.st.DB.QueryRow(`SELECT body FROM outbox WHERE to_addr = ? AND message_id = ?`, marta.Email, "<privacy-"+marta.Email+">").Scan(&otherMail); err != nil || otherMail != "Wspomina Zuzanna Wyjątkowa." {
+		t.Fatalf("somebody else's notification changed: %q, %v", otherMail, err)
+	}
+	var ownSubject string
+	if err := e.st.DB.QueryRow(`SELECT subject FROM outbox WHERE message_id = ?`, "<privacy-"+u.Email+">").Scan(&ownSubject); err != nil || strings.Contains(ownSubject, "Zuzanna Wyjątkowa") {
+		t.Fatalf("own notification retains the name: %q, %v", ownSubject, err)
 	}
 	// with the option, and a name nobody else has, the mention is rewritten
 	b, _ := e.st.CreateUser(ctx, store.User{Email: "bogumila@example.com", FirstName: "Bogumiła", LastName: "Niepowtarzalna", PasswordHash: "x"})

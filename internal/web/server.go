@@ -83,7 +83,7 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) (*Server, error) 
 		}
 		s.push = &push.Sender{Config: pc}
 	}
-	if cfg.ExtsysEnabled {
+	if cfg.ExtsysEnabled && !cfg.Production {
 		s.sim = &extsys.Simulator{}
 		s.ext = &extsys.Adapter{Store: st, Provider: s.sim}
 	}

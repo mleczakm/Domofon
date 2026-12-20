@@ -2,6 +2,7 @@
 {{define "content"}}
 {{$slug := .Tenant.Slug}}{{$csrf := .CSRF}}{{$d := .Data}}
 <h1>Panel administratora</h1>
+{{if .IntegrationEnabled}}<p><a class="btn" href="/{{$slug}}/admin/integracja">Symulator integracji</a></p>{{end}}
 {{with .Data.Confirm}}{{if .MembershipID}}<section class="card stack" role="alertdialog" aria-labelledby="confirm-title" id="potwierdzenie">
 <h2 id="confirm-title">Potwierdź działanie: {{.Name}}</h2>
 {{if eq .Decision "unblock"}}<ul><li>Ta osoba odzyska pełny dostęp do wspólnoty i do swoich spraw.</li><li>Jej głosy znów będą liczone w niewysłanych wiadomościach.</li></ul>{{else if or (eq .Decision "block") (eq .Decision "reject")}}<ul><li>Ta osoba straci dostęp do wspólnoty; jej otwarte strony przestaną odbierać zmiany.</li><li>Sprawy i wpisy pozostają w historii zgodnie z uprawnieniami. Głosy nie będą liczone w nowych wiadomościach.</li><li>Zaplanowane wiadomości i wiadomości w kolejce nadal mogą zostać wysłane. Sprawdź je przed potwierdzeniem.</li><li>Jeśli osoba jest administratorem, utraci możliwość zarządzania wspólnotą.</li></ul>{{else if .Consequences}}<ul>{{range .Consequences}}<li>{{.}}</li>{{end}}</ul>{{end}}
@@ -39,7 +40,7 @@
 <p class="notice">{{.Note}}</p><div>{{paragraphs (excerpt .Body 1200)}}</div>
 <form method="post" action="/{{$slug}}/admin/poczta/{{.ID}}" class="stack" data-mail-preview="/{{$slug}}/admin/poczta/{{.ID}}/podglad">{{template "csrf" $csrf}}
 <label for="issue-{{.ID}}">Przypnij do sprawy</label><select id="issue-{{.ID}}" name="issue" required><option value="">Wybierz sprawę</option>{{range $d.Open}}{{if ne .Visibility "private"}}<option value="{{.Number}}">#{{.Number}} {{excerpt .Title 60}}</option>{{end}}{{end}}</select>
-<div data-preview-output role="status" aria-live="polite"></div><details data-preview-fallback><summary>Podgląd spraw i liczby odbiorców</summary><p>Otwórz podgląd wybranej sprawy przed przypięciem. Dane podglądu zostaną pokazane w formacie JSON.</p><ul>{{range $d.Open}}{{if ne .Visibility "private"}}<li><a href="/{{$slug}}/admin/poczta/{{$mailID}}/podglad?issue={{.Number}}" target="_blank" rel="noopener">Podgląd #{{.Number}} {{excerpt .Title 60}}</a></li>{{end}}{{end}}</ul></details>
+<div data-preview-output role="status" aria-live="polite"></div><details data-preview-fallback><summary>Podgląd spraw i liczby odbiorców</summary><p>Otwórz podgląd wybranej sprawy przed przypięciem.</p><ul>{{range $d.Open}}{{if ne .Visibility "private"}}<li><a href="/{{$slug}}/admin/poczta/{{$mailID}}/podglad?issue={{.Number}}">Podgląd #{{.Number}} {{excerpt .Title 60}}</a></li>{{end}}{{end}}</ul></details>
 <div class="row"><button class="btn primary" type="submit" name="action" value="attach" data-attach>Przypnij i powiadom</button><button class="btn" type="submit" name="action" value="ignore" formnovalidate>Pomiń</button></div>
 </form>{{end}}
 </article>

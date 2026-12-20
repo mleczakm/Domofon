@@ -1,0 +1,15 @@
+{{define "content"}}
+{{$slug := .Tenant.Slug}}{{$csrf := .CSRF}}
+<a href="/{{$slug}}/admin">← Panel administratora</a>
+<h1>Symulator integracji</h1>
+<p class="notice">To lokalny symulator do prób. Nie kontaktuje się z systemem zarządcy. Nie przesyłaj tu prawdziwych danych.</p>
+<section class="card stack"><h2>Powiązane sprawy</h2>
+{{if .Data}}<ul>{{range .Data}}<li>Sprawa <a href="/{{$slug}}/sprawy/{{.IssueNumber}}">#{{.IssueNumber}}</a> · identyfikator symulatora <code>{{.ExtID}}</code></li>{{end}}</ul>{{else}}<p class="muted">Nie ma jeszcze powiązanych spraw.</p>{{end}}
+<form class="stack" method="post" action="/{{$slug}}/admin/integracja/wyslij">{{template "csrf" $csrf}}<div class="field"><label for="sim-issue">Numer sprawy</label><input id="sim-issue" name="issue" type="number" min="1" required></div><p class="hint">Można przekazać tylko sprawy widoczne dla wspólnoty. Powtórzenie nie tworzy duplikatu.</p><div><button class="btn primary" type="submit">Przekaż do symulatora</button></div></form></section>
+<section class="card stack"><h2>Przygotuj testową odpowiedź</h2><form class="stack" method="post" action="/{{$slug}}/admin/integracja/symuluj">{{template "csrf" $csrf}}
+<div class="field"><label for="sim-ext">Identyfikator symulatora</label><input id="sim-ext" name="ext_id" required></div>
+<div class="field"><label for="sim-event">Unikalny identyfikator zdarzenia</label><input id="sim-event" name="event_id" required></div>
+<div class="field"><label for="sim-note">Treść testowej odpowiedzi</label><textarea id="sim-note" name="note" required></textarea></div><div><button class="btn" type="submit">Dodaj odpowiedź do symulatora</button></div></form>
+<form method="post" action="/{{$slug}}/admin/integracja/importuj">{{template "csrf" $csrf}}<button class="btn primary" type="submit">Importuj odpowiedzi tej wspólnoty</button></form></section>
+<section class="card stack"><h2>Sprawdź ponowienie</h2><p class="hint">Następna próba przekazania sprawy otrzyma wybrany wynik z symulatora.</p><form class="stack" method="post" action="/{{$slug}}/admin/integracja/symuluj">{{template "csrf" $csrf}}<div class="field"><label for="sim-fail">Wynik kolejnej próby</label><select id="sim-fail" name="fail"><option value="temporary">Błąd przejściowy</option><option value="permanent">Błąd trwały</option><option value="lost">Utracona odpowiedź po zapisie</option></select></div><div><button class="btn" type="submit">Ustaw wynik próby</button></div></form></section>
+{{end}}

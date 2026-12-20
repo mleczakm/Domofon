@@ -37,7 +37,8 @@ func TestExternalSystemSimulatorIsOffByDefaultAndIdempotentWhenOn(t *testing.T) 
 		t.Fatalf("lost answer: %d", code)
 	}
 	code, m := post("wyslij", url.Values{"issue": {"1"}})
-	if code != http.StatusOK || m["ext_id"] != "SIM-0001" {
+	extID, _ := m["ext_id"].(string)
+	if code != http.StatusOK || !strings.HasPrefix(extID, "SIM-domofon-") {
 		t.Fatalf("push: %d %v", code, m)
 	}
 	post("wyslij", url.Values{"issue": {"1"}})
@@ -47,7 +48,7 @@ func TestExternalSystemSimulatorIsOffByDefaultAndIdempotentWhenOn(t *testing.T) 
 	if code, m := post("wyslij", url.Values{"issue": {"2"}}); code != http.StatusUnprocessableEntity || m["state"] != "fail" {
 		t.Fatalf("a private issue: %d %v", code, m)
 	}
-	post("symuluj", url.Values{"ext_id": {"SIM-0001"}, "event_id": {"e1"}, "note": {"Serwis w piątek."}})
+	post("symuluj", url.Values{"ext_id": {extID}, "event_id": {"e1"}, "note": {"Serwis w piątek."}})
 	for i := 0; i < 3; i++ {
 		_, m := post("importuj", url.Values{})
 		want := float64(0)
@@ -68,5 +69,46 @@ func TestExternalSystemSimulatorIsOffByDefaultAndIdempotentWhenOn(t *testing.T) 
 	tw.admin.getJSON("/dom/admin/integracja", &st)
 	if !st.Simulator || len(st.Links) != 1 || st.Links[0].Issue != 1 {
 		t.Fatalf("state: %+v", st)
+	}
+}
+
+func TestExternalSimulatorDoesNotImportAnotherCommunity(t *testing.T) {
+	e := newEnv(t)
+	a := e.town("a", "a@example.com", "", "admin@a.example.com")
+	b := e.town("b", "b@example.com", "", "admin@b.example.com")
+	b.newIssue(b.jan, "Sprawa drugiej wspólnoty", "all", "now")
+	e.srv.sim = &extsys.Simulator{}
+	e.srv.ext = &extsys.Adapter{Store: e.st, Provider: e.srv.sim}
+	var pushed struct {
+		ExtID string `json:"ext_id"`
+	}
+	if code := b.admin.postJSON("/b/admin/integracja/wyslij", url.Values{"issue": {"1"}}, &pushed); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if code := a.admin.postJSON("/a/admin/integracja/symuluj", url.Values{"ext_id": {pushed.ExtID}, "event_id": {"x"}, "note": {"Obca treść"}}, nil); code != http.StatusNotFound {
+		t.Fatalf("another community could inject an answer: %d", code)
+	}
+	e.srv.sim.Answer("existing-event", pushed.ExtID, "Odpowiedź dla drugiej wspólnoty")
+	var imported struct {
+		Imported int `json:"imported"`
+	}
+	if code := a.admin.postJSON("/a/admin/integracja/importuj", url.Values{}, &imported); code != http.StatusOK || imported.Imported != 0 {
+		t.Fatalf("cross-community import: %d %+v", code, imported)
+	}
+	if code := b.admin.postJSON("/b/admin/integracja/importuj", url.Values{}, &imported); code != http.StatusOK || imported.Imported != 1 {
+		t.Fatalf("own import: %d %+v", code, imported)
+	}
+}
+
+func TestExternalSimulatorStaysDisabledInProduction(t *testing.T) {
+	e := newEnv(t)
+	cfg := e.srv.Cfg
+	cfg.Production, cfg.ExtsysEnabled = true, true
+	s, err := New(cfg, e.st, e.srv.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ext != nil || s.sim != nil {
+		t.Fatal("local simulator is enabled in production")
 	}
 }

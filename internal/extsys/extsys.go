@@ -100,6 +100,18 @@ func (a *Adapter) Push(ctx context.Context, tenantID, issueID int64) (string, er
 // Import takes the provider's events and adds the answers to the issues they belong to. An event that was
 // imported before, or that belongs to no known case, changes nothing. It returns the number of new answers.
 func (a *Adapter) Import(ctx context.Context, since string) (int, error) {
+	return a.importEvents(ctx, since, 0)
+}
+
+// ImportForTenant restricts an administrator's import to their community.
+func (a *Adapter) ImportForTenant(ctx context.Context, since string, tenantID int64) (int, error) {
+	if tenantID <= 0 {
+		return 0, fmt.Errorf("community is required")
+	}
+	return a.importEvents(ctx, since, tenantID)
+}
+
+func (a *Adapter) importEvents(ctx context.Context, since string, onlyTenant int64) (int, error) {
 	events, err := a.Provider.Events(ctx, since)
 	if err != nil {
 		return 0, err
@@ -110,15 +122,15 @@ func (a *Adapter) Import(ctx context.Context, since string) (int, error) {
 		if err != nil {
 			continue // not one of ours
 		}
-		fresh, err := a.Store.ClaimExtEvent(ctx, a.Provider.Name(), ev.ID, issueID)
+		if onlyTenant != 0 && tenantID != onlyTenant {
+			continue
+		}
+		fresh, err := a.Store.RecordExtEvent(ctx, a.Provider.Name(), ev.ID, tenantID, issueID, strings.TrimSpace(ev.Note))
 		if err != nil {
 			return n, err
 		}
 		if !fresh || strings.TrimSpace(ev.Note) == "" {
 			continue
-		}
-		if _, err := a.Store.AddEntry(ctx, tenantID, issueID, "manager_reply", 0, "Zarządca (system zewnętrzny)", ev.Note); err != nil {
-			return n, err
 		}
 		n++
 	}

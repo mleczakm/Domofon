@@ -3,6 +3,7 @@ package extsys
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -36,7 +37,8 @@ func (s *Simulator) Create(_ context.Context, c CaseData) (string, error) {
 	id, ok := s.cases[c.Key]
 	if !ok {
 		s.Created++
-		id = fmt.Sprintf("SIM-%04d", s.Created)
+		// The same issue keeps its identifier even after the in-memory simulator restarts.
+		id = fmt.Sprintf("SIM-%s", strings.ReplaceAll(c.Key, ":", "-"))
 		s.cases[c.Key] = id
 	}
 	if s.LoseAnswer {

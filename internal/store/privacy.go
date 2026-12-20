@@ -339,7 +339,7 @@ func (s *Store) scrubName(ctx context.Context, tx *sql.Tx, userID int64, full, s
 	}
 	jobs := []job{
 		{"entries", []string{"body"}, "author_id = ?", []any{userID}, own, false},
-		{"outbox", []string{"subject", "body"}, "(entry_id IN (SELECT id FROM entries WHERE author_id = ?) OR kind != 'manager') AND (body LIKE ? OR subject LIKE ?)", []any{userID, "%" + full + "%", "%" + full + "%"}, own, false}, // system mails only quote names
+		{"outbox", []string{"subject", "body"}, "(entry_id IN (SELECT id FROM entries WHERE author_id = ?) OR (kind != 'manager' AND (lower(to_addr) = lower(?) OR to_addr = ?))) AND (body LIKE ? OR subject LIKE ?)", []any{userID, u.Email, fmt.Sprintf("usuniety-%d@anonim.invalid", userID), "%" + full + "%", "%" + full + "%"}, own, false},
 	}
 	if same == 0 {
 		like := "%" + full + "%"

@@ -285,6 +285,7 @@ input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
 .account-settings > summary, .account-settings-option > summary { cursor: pointer; font-weight: 650; }
 .account-settings-content, .account-settings-option-content { margin-top: 16px; }
 [data-account-overview][hidden], [data-account-settings][hidden], [data-tenant-change][hidden] { display: none; }
+[data-reminder-panel][hidden], [data-reminder-preview-box][hidden] { display: none; }
 
 .account-settings-page { border: 0; padding: 0; }
 [data-account-settings-summary][hidden] { display: none; }

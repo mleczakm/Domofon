@@ -199,7 +199,7 @@ func (s *Server) previewAmbiguousMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.Store.TenantBySlug(ctx, r.URL.Query().Get("tenant"))
-	if err != nil {
+	if err != nil || !mailCandidate(in, t.ID) {
 		s.notFound(w, r)
 		return
 	}
@@ -215,7 +215,7 @@ func (s *Server) previewAmbiguousMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.notePreview(previewKey{"ambiguous", t.ID, id, issue.ID, u.ID}, len(followers))
-	s.answerPreview(w, r, mailPreviewPage{Action: fmt.Sprintf("/konto/poczta/%d", id), Back: "/konto", Tenant: t.Slug, MailID: id, Number: issue.Number,
+	s.answerPreview(w, r, mailPreviewPage{Action: fmt.Sprintf("/konto/poczta/%d", id), Back: "/konto/poczta", Tenant: t.Slug, MailID: id, Number: issue.Number,
 		Title: issue.Title, Author: issue.Author.ShortName(), Recipients: len(followers), Closed: issue.Closed(), Excerpt: excerpt(in.Body, 300), Ambiguous: true}, issue)
 }
 
@@ -249,7 +249,21 @@ func (s *Server) ambiguousMail(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, map[string]any{"id": m.ID, "from": m.From, "subject": m.Subject, "body": excerpt(m.Body, 500), "received_at": m.ReceivedAt.UTC().Format(time.RFC3339), "candidates": cands})
 	}
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		v := s.view(w, r, "Nieprzypisana poczta", out)
+		s.render(w, r, http.StatusOK, "ambiguous_mail.html", v)
+		return
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func mailCandidate(in store.InMail, tenantID int64) bool {
+	for _, candidate := range store.SplitList(in.Candidates) {
+		if candidate == strconv.FormatInt(tenantID, 10) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveAmbiguousMail attaches an e-mail of that queue to an issue of a community (fields tenant, issue) or
@@ -269,7 +283,7 @@ func (s *Server) resolveAmbiguousMail(w http.ResponseWriter, r *http.Request) {
 	}
 	done := func(msg string) {
 		s.setFlash(w, msg)
-		http.Redirect(w, r, "/konto", http.StatusSeeOther)
+		http.Redirect(w, r, "/konto/poczta", http.StatusSeeOther)
 	}
 	if r.PostFormValue("action") == "ignore" {
 		if err := s.Store.IgnoreAmbiguous(ctx, id); err != nil && !errors.Is(err, store.ErrAlreadyHandled) {
@@ -280,7 +294,7 @@ func (s *Server) resolveAmbiguousMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.Store.TenantBySlug(ctx, trimForm(r, "tenant"))
-	if err != nil {
+	if err != nil || !mailCandidate(in, t.ID) {
 		done("Wybierz wspólnotę.")
 		return
 	}

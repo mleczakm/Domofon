@@ -20,6 +20,7 @@
 {{end}}
 
 {{if .User.IsSuperadmin}}
+<p><a class="btn" href="/konto/poczta">Nieprzypisana poczta wielu wspólnot</a></p>
 <h2>Wszystkie wspólnoty</h2>
 {{if .Data.All}}
 <div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:28%">Wspólnota</th><th scope="col" style="width:24%">Adres</th><th scope="col" style="width:32%">Zarządca</th><th scope="col" style="width:16%">Panel</th></tr></thead><tbody>
@@ -49,9 +50,13 @@
 <div class="stack account-settings-content">
 <section class="card stack"><h2>Bezpieczeństwo</h2><p class="muted">Zarządzaj hasłem do swojego konta.</p><div><a class="btn" href="/konto/haslo">Zmień hasło</a></div></section>
 <details class="card account-settings-option"><summary>Twoje dane</summary><div class="stack account-settings-option-content"><p>Eksport obejmuje dane konta, członkostwa, własne sprawy i wpisy, ostatnie 500 powiadomień oraz urządzenia bez kluczy push. Plik może zawierać prywatne informacje.</p><div><a class="btn" href="/konto/dane">Pobierz moje dane (JSON)</a></div></div></details>
-<details class="card account-settings-option" id="usun-konto" data-delete-account><summary>Usuń konto</summary><div class="stack account-settings-option-content">
-<p>Samoobsługowe usunięcie jest tymczasowo niedostępne. W sprawie usunięcia konta skontaktuj się z administratorem danych.</p>
-<div><a class="btn" href="/#kontakt">Kontakt w sprawie danych</a></div>
-</div></details>
+{{if not .User.IsSuperadmin}}<details class="card account-settings-option" id="usun-konto" data-delete-account hidden><summary>Usuń konto</summary><div class="stack account-settings-option-content">
+<p>Konto zostanie zanonimizowane, a Twoje sprawy i wpisy pozostaną w historii wspólnoty jako „Usunięty użytkownik”. Tej operacji nie da się cofnąć. Wzmianki w treściach innych osób mogą pozostać.</p>
+<form class="stack" data-delete-form novalidate>{{template "csrf" .CSRF}}
+<div class="field"><label for="del-password">Aktualne hasło</label><input id="del-password" name="password" type="password" autocomplete="current-password" required></div>
+<div class="row"><button class="btn" type="submit" data-delete-check>Sprawdź skutki</button></div>
+<div data-delete-result role="status" aria-live="polite"></div>
+<div data-delete-confirm hidden><label class="check"><input type="checkbox" data-delete-ack>Rozumiem, że usunięcia konta nie da się cofnąć</label><button class="btn danger" type="button" data-delete-go disabled>Usuń moje konto</button></div></form></div></details>
+<noscript><p class="hint">Usunięcie konta w ustawieniach wymaga JavaScriptu. Możesz także <a href="/#kontakt">skontaktować się w sprawie danych</a>.</p></noscript>{{end}}
 </div></details>
 {{end}}
