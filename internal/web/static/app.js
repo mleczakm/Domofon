@@ -22,6 +22,15 @@
   var delaySelect = document.querySelector("[data-delay] select");
   if (delaySelect) delaySelect.addEventListener("change", updateKind);
   updateKind();
+  var summary = document.querySelector("[data-error-summary]");
+  if (summary) summary.focus();
+  var newDelay = document.querySelector("[data-new-delay]");
+  var newSubmit = document.querySelector("[data-new-submit]");
+  if (newDelay && newSubmit) {
+    var updateNewSubmit = function () { newSubmit.textContent = newDelay.value === "now" ? "Wyślij do zarządcy" : "Zaplanuj wysyłkę"; };
+    newDelay.addEventListener("change", updateNewSubmit);
+    updateNewSubmit();
+  }
   var issueList = document.querySelector(".list-heading");
   var listReturn = document.querySelector("[data-list-return]");
   try {

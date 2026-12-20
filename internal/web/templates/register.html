@@ -5,16 +5,17 @@
 <h1>{{if .Data.Joining}}Dołącz do wspólnoty{{else}}Załóż konto{{end}}</h1>
 <p class="muted">Wspólnota {{.Tenant.Name}}. {{if not .Data.Joining}}Po potwierdzeniu e-maila {{end}}administrator sprawdzi, czy mieszkasz w budynku, i aktywuje konto.</p>
 </div>
+{{if .Data.Errors}}<div class="notice" role="alert" tabindex="-1" data-error-summary>Sprawdź oznaczone pola formularza.</div>{{end}}
 <form method="post" action="/{{.Tenant.Slug}}/rejestracja" class="stack" novalidate>
 {{template "csrf" .CSRF}}
 {{if not .Data.Joining}}
 <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required value="{{.Data.Email}}"{{with .Data.Errors.email}} aria-invalid="true" aria-describedby="email-err"{{end}}>{{with .Data.Errors.email}}<span class="error" id="email-err">{{.}}</span>{{end}}</div>
 <div class="row" style="align-items:flex-start">
-<div class="field" style="flex:1 1 160px"><label for="first_name">Imię</label><input id="first_name" name="first_name" autocomplete="given-name" required value="{{.Data.FirstName}}">{{with .Data.Errors.first_name}}<span class="error">{{.}}</span>{{end}}</div>
-<div class="field" style="flex:1 1 160px"><label for="last_name">Nazwisko</label><input id="last_name" name="last_name" autocomplete="family-name" required value="{{.Data.LastName}}">{{with .Data.Errors.last_name}}<span class="error">{{.}}</span>{{end}}</div>
+<div class="field" style="flex:1 1 160px"><label for="first_name">Imię</label><input id="first_name" name="first_name" autocomplete="given-name" required value="{{.Data.FirstName}}"{{with .Data.Errors.first_name}} aria-invalid="true" aria-describedby="first_name-err"{{end}}>{{with .Data.Errors.first_name}}<span class="error" id="first_name-err">{{.}}</span>{{end}}</div>
+<div class="field" style="flex:1 1 160px"><label for="last_name">Nazwisko</label><input id="last_name" name="last_name" autocomplete="family-name" required value="{{.Data.LastName}}"{{with .Data.Errors.last_name}} aria-invalid="true" aria-describedby="last_name-err"{{end}}>{{with .Data.Errors.last_name}}<span class="error" id="last_name-err">{{.}}</span>{{end}}</div>
 </div>
 {{end}}
-<div class="field"><label for="unit">Numer lokalu</label><input id="unit" name="unit" required maxlength="20" value="{{.Data.Unit}}" aria-describedby="unit-hint"><span class="hint" id="unit-hint">Np. 12 albo B/4, jak w akcie notarialnym lub umowie najmu.</span>{{with .Data.Errors.unit}}<span class="error">{{.}}</span>{{end}}</div>
+<div class="field"><label for="unit">Numer lokalu</label><input id="unit" name="unit" required maxlength="20" value="{{.Data.Unit}}" aria-describedby="unit-hint{{with .Data.Errors.unit}} unit-err{{end}}"{{with .Data.Errors.unit}} aria-invalid="true"{{end}}><span class="hint" id="unit-hint">Np. 12 albo B/4, jak w akcie notarialnym lub umowie najmu.</span>{{with .Data.Errors.unit}}<span class="error" id="unit-err">{{.}}</span>{{end}}</div>
 <fieldset class="field" style="border:0;padding:0;margin:0">
 <legend class="legend" style="margin-bottom:8px">Twoja rola</legend>
 <div class="seg">
@@ -26,7 +27,7 @@
 {{with .Data.Errors.role}}<span class="error">{{.}}</span>{{end}}
 </fieldset>
 {{if not .Data.Joining}}
-<div class="field"><label for="password">Hasło</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="pw-hint"><span class="hint" id="pw-hint">Co najmniej 12 znaków.</span>{{with .Data.Errors.password}}<span class="error">{{.}}</span>{{end}}</div>
+<div class="field"><label for="password">Hasło</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="pw-hint{{with .Data.Errors.password}} password-err{{end}}"{{with .Data.Errors.password}} aria-invalid="true"{{end}}><span class="hint" id="pw-hint">Co najmniej 12 znaków.</span>{{with .Data.Errors.password}}<span class="error" id="password-err">{{.}}</span>{{end}}</div>
 {{end}}
 <label class="check"><input type="checkbox" name="consent" value="1" required><span>Akceptuję <a href="/polityka-prywatnosci">politykę prywatności</a>. Wiem, że imię, pierwsza litera nazwiska i numer lokalu będą widoczne dla sąsiadów przy moich sprawach, a zarządca dostanie moje imię, nazwisko i numer lokalu w wiadomościach o moich sprawach.</span></label>
 {{with .Data.Errors.consent}}<span class="error">{{.}}</span>{{end}}
