@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -47,6 +48,18 @@ type Metrics struct {
 	} `json:"unanswered"`
 	Categories []CategoryStat `json:"categories"`
 	MinGroup   int            `json:"min_group"`
+}
+
+// MarshalJSON leaves out the figures of a hidden group: no size, not even a zero.
+func (c CategoryStat) MarshalJSON() ([]byte, error) {
+	if c.Suppressed {
+		return json.Marshal(struct {
+			Category   string `json:"category"`
+			Suppressed bool   `json:"suppressed"`
+		}{c.Category, true})
+	}
+	type plain CategoryStat
+	return json.Marshal(plain(c))
 }
 
 func median(v []float64) float64 {
