@@ -105,7 +105,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(ts.Close)
 	tr := &fakeTransport{}
 	sender := &mail.Sender{Store: st, SMTP: cfg.SMTP, Transport: tr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		OnResult: srv.OnMailResult, Backoff: func(int) time.Duration { return time.Minute }}
+		OnResult: srv.OnMailResult, Frame: srv.MailFrame, Backoff: func(int) time.Duration { return time.Minute }}
 	return &env{t: t, srv: srv, ts: ts, st: st, sender: sender, transport: tr}
 }
 
