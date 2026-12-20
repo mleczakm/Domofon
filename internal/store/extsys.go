@@ -37,3 +37,27 @@ func (s *Store) ClaimExtEvent(ctx context.Context, provider, eventID string, iss
 	n, _ := res.RowsAffected()
 	return n == 1, nil
 }
+
+// ExtLinkRow is an issue of a community that was sent to a provider.
+type ExtLinkRow struct {
+	IssueNumber int64
+	ExtID       string
+}
+
+// ExtLinks lists the issues of a community linked to a provider, oldest first.
+func (s *Store) ExtLinks(ctx context.Context, provider string, tenantID int64) ([]ExtLinkRow, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.number, l.ext_id FROM ext_links l JOIN issues i ON i.id = l.issue_id WHERE l.provider = ? AND i.tenant_id = ? ORDER BY i.number`, provider, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExtLinkRow
+	for rows.Next() {
+		var r ExtLinkRow
+		if err := rows.Scan(&r.IssueNumber, &r.ExtID); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

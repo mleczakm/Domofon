@@ -59,3 +59,17 @@ func (s *Simulator) Events(context.Context, string) ([]Event, error) {
 	defer s.mu.Unlock()
 	return append([]Event(nil), s.events...), nil
 }
+
+// FailNext makes the next Create call return err.
+func (s *Simulator) FailNext(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.FailCreate = append(s.FailCreate, err)
+}
+
+// LoseNextAnswer makes the next successful Create lose its answer (see LoseAnswer).
+func (s *Simulator) LoseNextAnswer() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.LoseAnswer = true
+}

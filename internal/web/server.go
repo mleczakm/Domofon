@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/mleczakm/domofon/internal/config"
+	"github.com/mleczakm/domofon/internal/extsys"
 	"github.com/mleczakm/domofon/internal/mail"
 	"github.com/mleczakm/domofon/internal/push"
 	"github.com/mleczakm/domofon/internal/store"
@@ -42,6 +43,8 @@ type Server struct {
 	WakeMail chan struct{}
 
 	wakeDispatch chan struct{}
+	ext          *extsys.Adapter // nil unless EXTSYS_ENABLED: the local simulator
+	sim          *extsys.Simulator
 	previews     sync.Map // previewKey -> previewNote: attaching an e-mail needs a fresh preview
 	wakeJobs     chan struct{}
 
@@ -79,6 +82,10 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) (*Server, error) 
 			return nil, fmt.Errorf("WEBPUSH_ENABLED is set but: %w", err)
 		}
 		s.push = &push.Sender{Config: pc}
+	}
+	if cfg.ExtsysEnabled {
+		s.sim = &extsys.Simulator{}
+		s.ext = &extsys.Adapter{Store: st, Provider: s.sim}
 	}
 	return s, nil
 }
@@ -207,6 +214,10 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/admin/poczta", s.mailLog)
 				r.Get("/admin/poczta/{id}/podglad", s.previewMail)
 				r.Post("/admin/ustawienia", s.saveTenantSettings)
+				r.Get("/admin/integracja", s.extState)
+				r.Post("/admin/integracja/wyslij", s.extPush)
+				r.Post("/admin/integracja/importuj", s.extImport)
+				r.Post("/admin/integracja/symuluj", s.extSimulate)
 				r.Post("/admin/ogloszenia", s.createAnnouncement)
 				r.Post("/admin/ogloszenia/{id}", s.editAnnouncement)
 				r.Post("/admin/ogloszenia/{id}/podglad", s.previewAnnouncement)

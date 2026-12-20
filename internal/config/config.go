@@ -49,6 +49,9 @@ type Config struct {
 
 	// Demo turns on the isolated demonstration community (B19).
 	Demo bool
+	// ExtsysEnabled turns on the admin pages of the local external-system simulator (B25). Off by default; only
+	// the simulator exists, no real provider is contacted.
+	ExtsysEnabled bool
 
 	// Version is reported by /healthz so a deploy can check that the new release serves traffic.
 	Version string
@@ -78,6 +81,7 @@ func Load() (Config, error) {
 		VAPIDPrivate:         strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY")),
 		VAPIDSubject:         strings.TrimSpace(os.Getenv("VAPID_SUBJECT")),
 		Demo:                 os.Getenv("DEMO_ENABLED") == "1",
+		ExtsysEnabled:        os.Getenv("EXTSYS_ENABLED") == "1",
 		RawMailRetentionDays: envInt("RAW_MAIL_RETENTION_DAYS", 90),
 	}
 	base, err := url.Parse(strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"))
