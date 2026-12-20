@@ -276,3 +276,4 @@ input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
 
 [data-announcements][hidden] { display: none; }
 [data-ann-link][hidden] { display: none; }
+[data-announcements], [data-ann-list] { min-width: 0; overflow-wrap: anywhere; }

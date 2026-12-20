@@ -10,7 +10,8 @@
   const api = panel.dataset.announcements;
   const admin = panel.dataset.annAdmin;
   const csrf = form?.querySelector('[name=_csrf]').value;
-  let archived = false; let revision = 0;
+  let archived = false; let revision = 0; let formRevision = 0;
+  if (form) form.addEventListener('input', () => { formRevision++; });
   const put = (parent, tag, value) => { const el = document.createElement(tag); el.textContent = value; parent.append(el); return el; };
   const button = (parent, label) => { const el = put(parent, 'button', label); el.type = 'button'; el.className = 'btn'; return el; };
   const post = async (url, values = {}) => {
@@ -74,8 +75,10 @@
           const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn'; save.textContent = 'Zapisz zmiany ogłoszenia'; editForm.append(save);
           editForm.addEventListener('submit', async event => {
             event.preventDefault(); save.disabled = true;
-            try { await post(`${admin}/${a.id}`, {title: editForm.elements.title.value, body: editForm.elements.body.value}); await load(); }
-            catch (error) { message.textContent = error.message; save.disabled = false; }
+            const values = {title: editForm.elements.title.value, body: editForm.elements.body.value};
+            editForm.elements.title.disabled = true; editForm.elements.body.disabled = true;
+            try { await post(`${admin}/${a.id}`, values); await load(); }
+            catch (error) { message.textContent = error.message; save.disabled = false; editForm.elements.title.disabled = false; editForm.elements.body.disabled = false; }
           });
           button(actions, a.pinned ? 'Odepnij' : 'Przypnij').addEventListener('click', event => { event.currentTarget.disabled = true; action('przypnij', {pinned: a.pinned ? '0' : '1'}, event.currentTarget); });
           button(actions, 'Archiwizuj').addEventListener('click', event => {
@@ -99,11 +102,14 @@
   if (form) form.addEventListener('submit', async event => {
     event.preventDefault(); const submit = form.querySelector('button[type=submit]'); submit.disabled = true;
     feedback.textContent = 'Zapisywanie szkicu…';
+    const version = formRevision; const body = new FormData(form);
     try {
-      const response = await fetch(admin, {method: 'POST', headers: {'Accept':'application/json'}, body: new FormData(form)});
+      const response = await fetch(admin, {method: 'POST', headers: {'Accept':'application/json'}, body});
       const data = await response.json();
       if (!response.ok) { feedback.textContent = data.message || 'Nie udało się zapisać szkicu.'; return; }
-      form.reset(); feedback.textContent = 'Szkic zapisany. Przed publikacją sprawdź odbiorców.'; archived = false; await load();
+      if (formRevision === version) { form.reset(); feedback.textContent = 'Szkic zapisany. Przed publikacją sprawdź odbiorców.'; }
+      else feedback.textContent = 'Szkic zapisany. Nowsze zmiany zostały w formularzu; nie są jeszcze zapisane.';
+      archived = false; await load();
     } catch (_) { feedback.textContent = 'Nie udało się potwierdzić zapisu. Sprawdź listę przed ponowną próbą.'; }
     finally { submit.disabled = false; }
   });

@@ -383,6 +383,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await inviteLink.waitFor();
     const inviteUrl=await inviteLink.inputValue();
     const inviteCode=inviteUrl.split('/').pop();
+    await blocking.setViewportSize({width:320,height:844}); await noOverflow(blocking);
     const qrImage=await blocking.getByRole('img',{name:'Kod QR do rejestracji'}).screenshot();
     const qrPixels=PNG.sync.read(qrImage);
     const decoded=jsQR(new Uint8ClampedArray(qrPixels.data),qrPixels.width,qrPixels.height);
@@ -391,6 +392,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await blocking.getByRole('button',{name:'Drukuj plakat zaproszenia'}).click();
     assert.match(await blocking.evaluate(() => window.printedPoster),/Dołącz do Domofonu/);
     assert.equal(await blocking.locator('.invitation-poster-print').count(),0);
+    await blocking.setViewportSize({width:1280,height:720});
 
     const invitePage=await browser.newPage({javaScriptEnabled:false});
     await invitePage.goto(inviteUrl);
@@ -571,9 +573,20 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await adminAnnouncements.getByText('Nie ma ogłoszeń.').waitFor();
     await adminAnnouncements.getByText('Przygotuj ogłoszenie').click();
     await adminAnnouncements.locator('#ann-title').fill('Testowy przegląd instalacji');
-    await adminAnnouncements.locator('#ann-body').fill('Zaplanowano przegląd w budynku.');
+    await adminAnnouncements.locator('#ann-body').fill('Zaplanowano przegląd w budynku. ' + 'x'.repeat(200));
+    let releaseDraft, draftResponseReady;
+    const draftResponseSeen=new Promise(resolve=>{ draftResponseReady=resolve; });
+    const draftGate=new Promise(resolve=>{ releaseDraft=resolve; });
+    await announcementsAdmin.route('**/slowackiego2/admin/ogloszenia',async route=>{
+      const response=await route.fetch(); draftResponseReady(); await draftGate; await route.fulfill({response});
+    });
     await adminAnnouncements.getByRole('button',{name:'Zapisz szkic'}).click();
-    await adminAnnouncements.getByText('Szkic zapisany. Przed publikacją sprawdź odbiorców.').waitFor();
+    await draftResponseSeen;
+    await adminAnnouncements.locator('#ann-body').fill('Nowszy tekst zachowany podczas zapisu.');
+    releaseDraft();
+    await adminAnnouncements.getByText(/Nowsze zmiany zostały w formularzu/).waitFor();
+    assert.equal(await adminAnnouncements.locator('#ann-body').inputValue(),'Nowszy tekst zachowany podczas zapisu.');
+    await announcementsAdmin.unroute('**/slowackiego2/admin/ogloszenia');
     const draftAnnouncement=adminAnnouncements.locator('article').filter({hasText:'Testowy przegląd instalacji'});
     await draftAnnouncement.getByText('Szkic',{exact:false}).waitFor();
     await announcementsResident.goto(url+'/slowackiego2/');
@@ -589,6 +602,8 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await draftAnnouncement.getByText('Opublikowane',{exact:false}).waitFor();
     await residentAnnouncements.getByRole('button',{name:'Aktualne'}).click();
     await residentAnnouncements.getByRole('heading',{name:'Testowy przegląd instalacji'}).waitFor();
+    await announcementsResident.setViewportSize({width:320,height:844}); await noOverflow(announcementsResident);
+    await announcementsResident.setViewportSize({width:1280,height:720});
     await draftAnnouncement.getByText('Edytuj ogłoszenie').click();
     await draftAnnouncement.getByLabel('Tytuł ogłoszenia').fill('Testowy przegląd instalacji – zmiana');
     await draftAnnouncement.getByRole('button',{name:'Zapisz zmiany ogłoszenia'}).click();
