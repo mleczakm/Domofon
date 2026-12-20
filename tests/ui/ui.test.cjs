@@ -81,6 +81,18 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await jan.getByRole('button',{name:'Potwierdź zamknięcie'}).click();
     assert.equal(await jan.locator('textarea[name=body]').count(),0);
     await jan.goto(url+'/slowackiego2/sprawy/nowa');
+    await jan.locator('#title').fill('Prywatna zaplanowana sprawa');
+    await jan.locator('#body').fill('Testowa prywatna wiadomość do zarządcy.');
+    await jan.locator('#visibility').selectOption('private');
+    await jan.locator('#delay').selectOption('24h');
+    await jan.getByRole('button',{name:'Zaplanuj wysyłkę'}).click();
+    assert.ok(await jan.getByRole('button',{name:'Wyślij teraz'}).isVisible());
+    assert.ok(await jan.getByRole('button',{name:'Wycofaj',exact:true}).isVisible());
+    assert.equal(await jan.getByRole('button',{name:'Popieram',exact:true}).count(),0);
+    assert.ok(await jan.getByText('Prywatną wiadomość możesz wysłać wcześniej albo wycofać.').isVisible());
+    await jan.getByRole('button',{name:'Wycofaj',exact:true}).click();
+    assert.ok(await jan.getByText('Wycofana, nie wysłano').isVisible());
+    await jan.goto(url+'/slowackiego2/sprawy/nowa');
     await jan.locator('#title').fill('Testowa lampa na klatce');
     await jan.locator('#body').fill('Proszę o sprawdzenie testowej lampy na klatce.');
     await jan.locator('#delay').selectOption('24h');
