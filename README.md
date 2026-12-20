@@ -114,10 +114,10 @@ tag też się wdraża, a uruchomienie wdrożenia na starszym tagu to powrót do 
 Wdrożenie buduje obraz `ghcr.io/mleczakm/domofon:<tag>` i uruchamia `ansible/deploy.yml`, który przy
 każdym wdrożeniu doprowadza wszystko do stanu z repozytorium:
 
-1. **mikr.us**: kontener `domofon` (wolumen `domofon-data`, port `[IPv6]:8086`), czeka na `/healthz` z nową wersją.
-2. **Cytrus**: `domofon.mleczki.pl` → port 8086 (API `api.mikr.us/domain`).
+1. **mikr.us**: kontener `domofon` (wolumen `domofon-data`, port `[IPv6]:8089`), czeka na `/healthz` z nową wersją.
+2. **Cytrus**: `domofon.mleczki.pl` → port 8089 (API `api.mikr.us/domain`).
 3. **Cloudflare DNS**: `A` na Cytrus przez proxy, DMARC, DKIM Outsidera (gdy uzupełnisz
-   `dkim_selector`/`dkim_value` w `ansible/group_vars/all.yml`), SPF łączący Cloudflare i Outsidera.
+   zmienne repozytorium `OUTSIDER_DKIM_SELECTOR`/`OUTSIDER_DKIM_VALUE`), SPF łączący Cloudflare i Outsidera.
 4. **Email Worker** `domofon-email`: kod z `cloudflare/email-worker`, adres webhooka i sekrety
    `WEBHOOK_SECRET` (= `EMAIL_WEBHOOK_SECRET` aplikacji) oraz `FALLBACK_ADDRESS` w jednym uploadzie.
 5. **Email Routing**: włączony tylko dla subdomeny (MX `mleczki.pl` w Zoho bez zmian) i jedna reguła
@@ -140,7 +140,7 @@ Tagi i release'y powstają zawsze; samo wdrożenie włącza zmienna repozytorium
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | opcjonalnie |
 
 Ręcznie zostaje tylko: konto `sprawy@domofon.mleczki.pl` w Outsiderze (hasło do `SMTP_PASSWORD`, rekord
-DKIM do `group_vars/all.yml`) i krótki list do zarządcy z prośbą o dodanie tego adresu do zaufanych.
+DKIM do zmiennych `OUTSIDER_DKIM_SELECTOR`/`OUTSIDER_DKIM_VALUE`) i krótki list do zarządcy z prośbą o dodanie tego adresu do zaufanych.
 
 Lokalnie: `cd ansible && ansible-galaxy collection install -r requirements.yml && ansible-lint deploy.yml`.
 

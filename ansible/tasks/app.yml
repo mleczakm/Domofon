@@ -15,6 +15,22 @@
   community.docker.docker_volume:
     name: "{{ domofon_volume }}"
 
+- name: Find containers publishing the application port
+  community.docker.docker_host_info:
+    containers: true
+    containers_all: true
+    containers_filters:
+      publish: "{{ domofon_port }}"
+  register: domofon_port_users
+
+- name: Refuse a port taken by another application
+  ansible.builtin.assert:
+    that:
+      - domofon_port_users.containers | map(attribute='Names') | flatten | reject('equalto', '/' ~ domofon_container) | list | length == 0
+    fail_msg: >-
+      Port {{ domofon_port }} is published by {{ domofon_port_users.containers | map(attribute='Names') | flatten | join(', ') }}.
+      Choose a free domofon_port in ansible/group_vars/all.yml.
+
 - name: Run the application container
   community.docker.docker_container:
     name: "{{ domofon_container }}"

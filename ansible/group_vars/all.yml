@@ -2,7 +2,7 @@
 # Domofon production configuration. Secrets come from the environment of the deploy workflow.
 
 domofon_domain: domofon.mleczki.pl
-domofon_port: 8086                     # host port on the mikr.us IPv6 address, proxied by Cytrus
+domofon_port: 8089                     # host port on the mikr.us IPv6 address, proxied by Cytrus
 domofon_container: domofon
 domofon_volume: domofon-data
 domofon_image_name: ghcr.io/mleczakm/domofon
@@ -29,9 +29,12 @@ email_worker_compatibility_date: "2026-12-01"
 email_fallback_address: "{{ lookup('env', 'EMAIL_FALLBACK_ADDRESS') }}"
 email_webhook_secret: "{{ lookup('env', 'EMAIL_WEBHOOK_SECRET') }}"
 # Sending IPs: Outsider; receiving: Cloudflare. Outsider's DKIM key is added below once its panel shows it.
-spf_value: "v=spf1 include:_spf.mx.cloudflare.net a:outsider.mikr.us ~all"
-dkim_selector: ""                      # e.g. "outsider" -> outsider._domainkey.domofon.mleczki.pl
-dkim_value: ""                         # "v=DKIM1; k=rsa; p=..."
+# Outsider sending addresses as its DNS panel lists them (outsider.mikr.us has no AAAA record)
+spf_value: "v=spf1 include:_spf.mx.cloudflare.net ip4:95.217.59.141 ip6:2a01:4f9:4a:1384::2 ~all"
+# Outsider's DKIM record (a public key, so plain repository variables, not secrets):
+# OUTSIDER_DKIM_SELECTOR ("x" -> x._domainkey.domofon.mleczki.pl), OUTSIDER_DKIM_VALUE "v=DKIM1; k=rsa; p=..."
+dkim_selector: "{{ lookup('env', 'OUTSIDER_DKIM_SELECTOR') }}"
+dkim_value: "{{ lookup('env', 'OUTSIDER_DKIM_VALUE') }}"
 dmarc_value: "v=DMARC1; p=none; adkim=r; aspf=r"
 
 # Application
