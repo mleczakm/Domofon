@@ -59,10 +59,32 @@ Sprawdzone na pustej bazie, na kopii `data/audit-b.db` (stan 002 → 004: 4 spra
 E4: B16 (zbiorczy mail dobowy) → B17 (Web Push za flagą) → B18 (zaproszenia/import) → B19 (kreator, demo) → B20 (ogłoszenia). Najpierw `docs/backend/e4.md`.
 
 
-## E4 – stan częściowy (B16–B18 gotowe lokalnie, B19–B20 do zrobienia)
+## E4 – gotowe (B16–B20), E5 – gotowe (B21–B25)
 
-- B16 (skrót dzienny) – commit `ea58ac7`; B17 (Web Push) – `4bf190d`; B18 (zaproszenia, import lokali, zmiana najemcy) – ostatni commit w gałęzi.
-- Migracja `005_e4.sql` (addytywna): `memberships.digest/digest_hour/invitation_id`, `digest_items`, `push_subscriptions`, `invitations`, `units.label`.
-- Do zrobienia: B19 (start wspólnoty, test poczty, demo), B20 (ogłoszenia), potem E5 (B21–B25). Gałąź `codex/domofon-ready-e4` jeszcze NIE utworzona.
-- Ops: `WEBPUSH_ENABLED=1`, `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (`domofon vapid-keys`); `static/sw.js` musi dodać UI.
-- Pełny `go test -race ./...` dla E4 nie był jeszcze uruchamiany.
+| ID | Commit | Uwagi |
+|---|---|---|
+| B16 | ea58ac7 | skrót dzienny |
+| B17 | 4bf190d | Web Push; `static/sw.js` dostarcza UI |
+| B18 | 9e403fb | zaproszenia, import lokali, zmiana najemcy |
+| B19 | 638d810 | lista startowa, test poczty, demo |
+| B20 | d074738 | ogłoszenia |
+| B21 | (stats) | statystyki, mianowniki, ukrywanie małych grup |
+| B22 | 230729a | diagnostyka administratora |
+| B23 | (privacy) | `restore-check`, retencja surowej poczty, eksport, anonimizacja |
+| B24 | d641df2 | stała liczba zapytań dla wątku, raport `wydajnosc.md`, FTS5 niewdrożony |
+| B25 | (extsys) | adapter + symulator; brak podłączenia do działającej aplikacji |
+
+Gałęzie gotowe: `codex/domofon-ready-e1` … `-e4`, `-e5` (po przejściu testów). Migracje: 005_e4, 006_e5 (addytywne).
+Testy: `go vet ./...`, `go test -race -count=1 ./...`, `node --test cloudflare/email-worker/index.test.mjs`, `git diff --check` — przechodzą na ostatnim commicie etapu.
+
+### Ograniczenia
+- B20: awaria między zmianą stanu na `published` a rozesłaniem nie ponawia rozsyłki.
+- B21: czas liczony zegarowo (nie w dniach roboczych); sprawy prywatne wyłączone z miar.
+- B23: anonimizacja zastępuje pełne imię i nazwisko w tekstach; inne odmiany (np. samo imię) mogą zostać w treści wpisów. Eksport nie obejmuje plików załączników.
+- B24: FTS5 nie wdrożony (pomiar: ~30 ms na 5000 spraw). Nie wykonano testu obciążenia wielu wspólnot.
+- B25: tylko symulator; wybór dostawcy, zakres danych i autoryzacja to decyzja przed wdrożeniem.
+
+### Do zrobienia poza Domofonem (ops)
+- `FILES_DIR` i katalog `<kopia>.files` w kopiach zapasowych; harmonogram `domofon backup` + `domofon restore-check` (B22/B23 przed pierwszą migracją na środowisku nielokalnym).
+- `WEBPUSH_ENABLED=1`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`domofon vapid-keys`); `static/sw.js` w UI.
+- `DEMO_ENABLED=1` (opcjonalnie), `RAW_MAIL_RETENTION_DAYS` (domyślnie 90), adres eskalacji każdej wspólnoty, Worker i `EMAIL_WEBHOOK_SECRET`.
