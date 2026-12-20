@@ -11,6 +11,10 @@
   ansible.builtin.set_fact:
     cloudflare_account_id: "{{ cf_zone.json.result.account.id }}"
 
+- name: Show the account the Worker goes to
+  ansible.builtin.debug:
+    msg: "Cloudflare account {{ cf_zone.json.result.account.name | default('?') }} ({{ cloudflare_account_id }})"
+
 # One upload sets the code, the webhook address and both secrets, so the Worker and the app
 # always share the same EMAIL_WEBHOOK_SECRET.
 - name: Upload the email Worker with its settings
@@ -44,8 +48,23 @@
         - type: secret_text
           name: FALLBACK_ADDRESS
           text: "{{ email_fallback_address }}"
-  changed_when: true
+    status_code: [200, 400, 401, 403, 404, 409, 413, 429, 500, 502, 503]
+  register: cf_worker_upload
+  changed_when: cf_worker_upload.status == 200
   no_log: true
+
+- name: Show Cloudflare's answer to the Worker upload
+  ansible.builtin.debug:
+    msg: "HTTP {{ cf_worker_upload.status }}: {{ cf_worker_upload.json.errors | default([]) }}"
+  when: cf_worker_upload.status != 200
+
+- name: Require the Worker upload
+  ansible.builtin.assert:
+    that:
+      - cf_worker_upload.status == 200
+    fail_msg: >-
+      Cloudflare refused the Worker upload (HTTP {{ cf_worker_upload.status }}, details above). A 403 means the
+      CLOUDFLARE_API_TOKEN lacks the account permission "Workers Scripts: Edit" for account {{ cloudflare_account_id }}.
 
 - name: Read verified destination addresses
   ansible.builtin.uri:
