@@ -61,3 +61,7 @@ Na stanie interfejsu `0066af2`: `go test -race -count=1 ./...`, `go vet ./...`, 
 Brak nowych `codex/domofon-ready-*-fix*`; backend nadal na `7047124`, a `e5-fix1` był już scalony. Dodano lokalny kod QR i wydruk ogólnego zaproszenia (test rzeczywistego odczytu), test poczty z potwierdzeniem i czytelnym stanem symulacji, dostępny z menu widok ogłoszeń oraz porównanie statystyk z poprzednim okresem. Dokładne ograniczenia i następne kroki są w `e4.md` i `e5.md`.
 
 Dodatkowe blokady backendu: B18 powinno odrzucać potwierdzenie zmiany najemcy po zmianie listy dotkniętych osób; B20 powinno obsłużyć odnośniki HTML z powiadomień i zachować możliwość pracy bez JS; B21 nie powinno zwracać administratorowi liczby prywatnych spraw ani liczebności chronionych grup w JSON/CSV. B14 oraz ryzyko globalnej podmiany tekstu w B23 pozostają otwarte. Nie udostępniono działań zmiany najemcy ani anonimizacji przed usunięciem tych ryzyk.
+
+W ponownym przeglądzie B02 znaleziono dwie dodatkowe ścieżki wymagające filtracji serwerowej: numer prywatnej sprawy w JSON kolejki oraz liczba prywatnych spraw osoby w odpowiedziach JSON podglądu blokady/odblokowania (HTML pokazuje neutralny opis). Szczegóły są w `e1.md`; maskowanie tytułu nie rozwiązuje pierwszego problemu.
+
+U09/U10: panel wyszukuje mieszkańców z filtrem i stronicowaniem; zablokowane konto można przywrócić po serwerowym potwierdzeniu. Test dwóch sesji sprawdza utratę i odzyskanie dostępu. Formularze wymagające JS są ukrywane bez JS, a strona podaje wyjaśnienie.
