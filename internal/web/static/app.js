@@ -15,7 +15,7 @@
     if (!selected || !delay || !hint || !button) return;
     var comment = selected.value === "comment";
     delay.hidden = comment;
-    hint.textContent = comment ? "Komentarz widzą osoby mające dostęp do sprawy. Nie jest wysyłany do zarządcy." : "Wiadomość zostanie wysłana do zarządcy e-mailem i będzie widoczna osobom mającym dostęp do sprawy.";
+    hint.textContent = comment ? "Komentarz widzą osoby mające dostęp do sprawy. Nie jest wysyłany do zarządcy." : "Wiadomość zostanie przygotowana do wysyłki do zarządcy i będzie widoczna osobom mającym dostęp do sprawy.";
     button.textContent = comment ? "Dodaj komentarz" : (delay.querySelector("select").selectedIndex ? "Zaplanuj" : "Wyślij do zarządcy");
   }
   kinds.forEach(function (kind) { kind.addEventListener("change", updateKind); });

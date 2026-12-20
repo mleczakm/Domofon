@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="card stack" style="max-width:760px">
 <h1>Nowa sprawa do zarządcy</h1>
-<p class="muted">Sprawa pójdzie e-mailem do zarządcy wspólnoty w wybranym terminie. Odpowiedź zobaczysz tutaj i dostaniesz powiadomienie.</p>
+<p class="muted">Sprawa zostanie przygotowana do wysyłki e-mailem do zarządcy wspólnoty w wybranym terminie. Odpowiedź zobaczysz tutaj i dostaniesz powiadomienie.</p>{{if not .Tenant.ManagerEmails}}<p class="notice" role="alert">Nie skonfigurowano adresu zarządcy. Skontaktuj się z administratorem wspólnoty przed wysłaniem wiadomości.</p>{{end}}
 {{if .Data.Errors}}<div class="notice" role="alert" tabindex="-1" data-error-summary>Sprawdź poprawność formularza. Wpisane dane zostały zachowane.</div>{{end}}
 <form method="post" action="/{{.Tenant.Slug}}/sprawy/nowa" class="stack" data-single-submit>{{template "csrf" .CSRF}}
 <div class="field"><label for="title">Tytuł</label><input id="title" name="title" maxlength="140" required value="{{.Data.Title}}" placeholder="Np. Cieknący dach nad klatką B"{{with .Data.Errors.title}} aria-invalid="true" aria-describedby="title-error"{{end}}>{{with .Data.Errors.title}}<span class="error" id="title-error">{{.}}</span>{{end}}</div>
@@ -11,7 +11,7 @@
 </div>
 <div class="field"><label for="body">Treść wiadomości do zarządcy</label><textarea id="body" name="body" rows="9" required{{with .Data.Errors.body}} aria-invalid="true" aria-describedby="body-error"{{end}}>{{.Data.Body}}</textarea><span class="hint">Pisz jak w zwykłym e-mailu: powitanie i podpis z numerem lokalu dodamy sami.</span>{{with .Data.Errors.body}}<span class="error" id="body-error">{{.}}</span>{{end}}</div>
 <div class="field" style="max-width:360px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay" data-new-delay>{{$dl := .Data.Delay}}{{range delays}}<option value="{{.Key}}"{{if eq .Key $dl}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">W sprawie widocznej dla wspólnoty opóźnienie daje sąsiadom czas na poparcie lub sprzeciw. Zaplanowaną wiadomość możesz wysłać wcześniej albo wycofać.</span></div>
-<div class="row"><button class="btn primary big" data-new-submit type="submit">Wyślij do zarządcy</button><a href="/{{.Tenant.Slug}}/">Anuluj</a></div>
+<div class="row"><button class="btn primary big" data-new-submit type="submit">Zapisz sprawę</button><a href="/{{.Tenant.Slug}}/">Anuluj</a></div>
 </form>
 </section>
 {{end}}

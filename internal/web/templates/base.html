@@ -40,7 +40,7 @@
 <main id="tresc">
 {{block "main" .}}
 <div class="wrap stack">
-{{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}
+{{if .Flash}}<div class="flash" role="status">{{if eq .Flash "Sprawa wysłana do zarządcy. Dostaniesz powiadomienie, gdy odpowie."}}Przyjęto sprawę do obsługi. Stan wysyłki sprawdzisz w historii sprawy.{{else if eq .Flash "Wiadomość wysłana do zarządcy."}}Przyjęto wiadomość do obsługi. Stan wysyłki sprawdzisz w historii sprawy.{{else if and (ge (len .Flash) 19) (eq (slice .Flash 0 19) "Wiadomość wyjdzie")}}Wiadomość zaplanowana. Termin i stan wysyłki sprawdzisz w historii sprawy.{{else}}{{.Flash}}{{end}}</div>{{end}}
 {{template "content" .}}
 </div>
 {{end}}

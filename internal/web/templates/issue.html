@@ -15,7 +15,7 @@
 <label><input type="radio" name="kind" value="to_manager" checked>Wiadomość do zarządcy</label>
 <label><input type="radio" name="kind" value="comment">{{if eq $i.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</label>
 </div>
-<p class="hint" data-kind-hint>Wiadomość do zarządcy pójdzie e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>
+<p class="hint" data-kind-hint>Wiadomość zostanie przygotowana do wysyłki e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>{{if not $d.Manager}}<p class="notice" role="alert">Nie skonfigurowano adresu zarządcy. Skontaktuj się z administratorem wspólnoty przed wysłaniem wiadomości.</p>{{end}}
 <div class="field" data-delay style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{range delays}}<option value="{{.Key}}"{{if eq .Key $d.Delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">{{if eq $i.Visibility "private"}}Prywatną wiadomość możesz wysłać wcześniej albo wycofać.{{else}}Z opóźnieniem sąsiedzi dostaną powiadomienie i zdążą wiadomość poprzeć albo zgłosić sprzeciw.{{end}}</span></div>
 {{else}}
 <input type="hidden" name="kind" value="comment">
@@ -62,7 +62,7 @@
 <article class="card entry {{.Kind}}{{if eq .State "scheduled"}} scheduled{{else if eq .State "cancelled"}} cancelled{{end}}" id="wpis-{{.ID}}" data-entry="{{.ID}}">
 <div class="head"><span class="who">{{.AuthorLabel}}</span>
 {{if eq .Kind "to_manager"}}
-{{if eq .State "scheduled"}}<span class="tag plan">Zaplanowana · wyjdzie {{sendTime .SendAt}}</span>
+{{if eq .State "scheduled"}}<span class="tag plan">Zaplanowana · wyjdzie {{sendTime .SendAt}}, jeśli wysyłka będzie możliwa</span>
 {{else if eq .State "cancelled"}}<span class="tag">Wycofana, nie wysłano</span>
 {{else if eq .State "queued"}}<span class="tag plan">W kolejce do wysłania</span>{{else if eq .State "retrying"}}<span class="tag plan">Wysyłka nie powiodła się · ponawianie</span>{{else if eq .State "failed"}}<span class="tag">Wysyłka nie powiodła się · skontaktuj się z administratorem</span>{{else if eq .State "sent"}}<span class="tag">Przekazano do obsługi wysyłki{{if not .SentAt.IsZero}} · {{human .SentAt}}{{end}} · brak potwierdzenia dostarczenia</span>{{else}}<span class="tag">Brak potwierdzenia wysyłki · sprawdź u administratora</span>{{end}}
 {{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">{{if eq $.Data.Issue.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</span>{{end}}
