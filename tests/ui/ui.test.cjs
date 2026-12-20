@@ -222,6 +222,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await revoked.locator('textarea[name=body]').fill('Tekst w chwili utraty dostępu');
     const blocking=await browser.newPage({storageState:adminState}); await blocking.goto(url+'/slowackiego2/admin');
     await blocking.locator('tr').filter({hasText:'Piotr Sowa'}).getByRole('button',{name:'Zablokuj'}).click();
+    await blocking.getByRole('button',{name:'Potwierdzam'}).click();
     await revoked.getByText('Połączenie na żywo przerwane.',{exact:false}).waitFor({timeout:15000});
     assert.equal(await revoked.locator('textarea[name=body]').inputValue(),'Tekst w chwili utraty dostępu');
     await revoked.goto(url+'/slowackiego2/sprawy/1');
@@ -301,7 +302,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.equal(await repaired.count(),1); assert.equal(await repaired.getAttribute('id'),originalEntry);
     assert.ok(await repaired.getByText('Symulacja: nic nie wysłano',{exact:false}).isVisible());
     await missing.close();
-    await t.test('U02: historyczne powiadomienie nie ujawnia prywatnej sprawy administratorowi', {todo:'B02: backend nie filtruje historycznych powiadomień i licznika według aktualnej widoczności'}, async () => {
+    await t.test('U02: historyczne powiadomienie nie ujawnia prywatnej sprawy administratorowi', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
         await history.goto(url+'/slowackiego2/powiadomienia');

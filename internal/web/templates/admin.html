@@ -1,6 +1,14 @@
 {{define "content"}}
 {{$slug := .Tenant.Slug}}{{$csrf := .CSRF}}{{$d := .Data}}
 <h1>Panel administratora</h1>
+{{with .Data.Confirm}}{{if .MembershipID}}<section class="card stack" role="alertdialog" aria-labelledby="confirm-title" id="potwierdzenie">
+<h2 id="confirm-title">Potwierdź działanie: {{.Name}}</h2>
+{{if .Consequences}}<ul>{{range .Consequences}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<form method="post" action="/{{$slug}}/admin/czlonkowie/{{.MembershipID}}" class="row">{{template "csrf" $csrf}}
+<input type="hidden" name="decision" value="{{.Decision}}"><input type="hidden" name="confirm" value="1">
+{{if .Unit}}<input type="hidden" name="unit" value="{{.Unit}}">{{end}}{{if .Role}}<input type="hidden" name="role" value="{{.Role}}">{{end}}{{if .Reason}}<input type="hidden" name="reason" value="{{.Reason}}">{{end}}
+<button class="btn danger" type="submit">Potwierdzam</button><a class="btn" href="/{{$slug}}/admin">Anuluj</a></form>
+</section>{{end}}{{end}}
 <div class="admin">
 <div class="content">
 <section class="stack">
