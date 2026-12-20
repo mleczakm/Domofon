@@ -516,7 +516,7 @@ func TestRevokedAccessEndsTheOpenStream(t *testing.T) {
 	}
 	ctx := context.Background()
 	m, _ := e.st.Membership(ctx, tw.tenant.ID, userID(e, tw.email("marta")))
-	if code, _ := tw.admin.post(fmt.Sprintf("/dom/admin/czlonkowie/%d", m.ID), url.Values{"decision": {"block"}}); code != http.StatusOK {
+	if code, _ := tw.admin.post(fmt.Sprintf("/dom/admin/czlonkowie/%d", m.ID), url.Values{"decision": {"block"}, "confirm": {"1"}}); code != http.StatusOK {
 		t.Fatal(code)
 	}
 	select {

@@ -156,7 +156,13 @@ func (s *Server) Handler() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(s.requireAdmin)
 				r.Get("/admin", s.adminHome)
+				r.Get("/admin/czlonkowie", s.memberList)
 				r.Post("/admin/czlonkowie/{id}", s.decideMember)
+				r.Get("/admin/czlonkowie/{id}/skutki", s.memberConsequences)
+				r.Get("/admin/dziennik", s.adminLog)
+				r.Get("/admin/kolejka", s.queueJSON)
+				r.Post("/admin/kolejka/{entryID}/ponow", s.retryFromQueue)
+				r.Get("/admin/gotowosc", s.readinessJSON)
 				r.Post("/admin/poczta/{id}", s.resolveMail)
 				r.Get("/admin/poczta", s.mailLog)
 				r.Get("/admin/poczta/{id}/podglad", s.previewMail)

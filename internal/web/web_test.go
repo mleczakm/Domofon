@@ -530,7 +530,7 @@ func TestSuperadminFlow(t *testing.T) {
 	if _, body := jan.post(adminURL, url.Values{"decision": {"revoke_admin"}}); !strings.Contains(body, "samemu sobie") {
 		t.Fatal("admin revoked themself")
 	}
-	if code, _ := boss.post(adminURL, url.Values{"decision": {"revoke_admin"}}); code != http.StatusOK {
+	if code, _ := boss.post(adminURL, url.Values{"decision": {"revoke_admin"}, "confirm": {"1"}}); code != http.StatusOK {
 		t.Fatalf("revoke: %d", code)
 	}
 	if code, _ := jan.get("/slowackiego2/admin"); code != http.StatusForbidden {
