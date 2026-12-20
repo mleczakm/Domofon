@@ -209,6 +209,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/admin/ogloszenia/{id}/przypnij", s.pinAnnouncement)
 				r.Post("/admin/ogloszenia/{id}/archiwizuj", s.archiveAnnouncement)
 				r.Get("/admin/statystyki", s.statistics)
+				r.Get("/admin/diagnostyka", s.diagnostics)
 				r.Get("/admin/start", s.adminStart)
 				r.Get("/admin/test-poczty", s.mailTestState)
 				r.Post("/admin/test-poczty", s.startMailTest)

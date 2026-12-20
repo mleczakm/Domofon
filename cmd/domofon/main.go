@@ -104,6 +104,13 @@ func run(log *slog.Logger, args []string) error {
 		if err != nil {
 			return err
 		}
+		var size int64
+		if fi, err := os.Stat(args[0]); err == nil {
+			size = fi.Size()
+		}
+		if err := st.RecordBackup(ctx, size, n); err != nil {
+			return err
+		}
 		fmt.Printf("database copy %s, %d attachment files in %s.files\n", args[0], n, args[0])
 		return nil
 	}
