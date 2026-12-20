@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mleczakm/domofon/internal/auth"
 	"github.com/mleczakm/domofon/internal/store"
 	"github.com/mleczakm/domofon/internal/workday"
 )
@@ -179,11 +180,22 @@ type issueForm struct {
 	Location                          string // optional, where in the building
 	Delay                             string
 	Errors                            map[string]string
+	// Token goes back in the hidden field "submission": the same form sent twice creates one issue.
+	Token string
 }
 
 func readIssueForm(r *http.Request, defaultDelay string) issueForm {
 	return issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
-		Location: trimForm(r, "location"), Delay: formDelay(r, defaultDelay), Errors: map[string]string{}}
+		Location: trimForm(r, "location"), Delay: formDelay(r, defaultDelay), Errors: map[string]string{}, Token: r.PostFormValue("submission")}
+}
+
+// newToken is a fresh submission token for a form that is being shown.
+func newToken() string { return auth.RandomToken(16) }
+
+// submissionToken reads the token of a form. An empty one is allowed (no protection); a malformed one is not.
+func submissionToken(r *http.Request) (string, bool) {
+	tok := strings.TrimSpace(r.PostFormValue("submission"))
+	return tok, tok == "" || store.ValidToken(tok)
 }
 
 // validate fills Errors; the same rules apply to saving and to the preview.
@@ -209,7 +221,7 @@ func (f *issueForm) validate(isMember bool) {
 }
 
 func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
-	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelay})
+	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelay, Token: newToken()})
 	v.Nav = "issues"
 	s.render(w, r, http.StatusOK, "issue_new.html", v)
 }
@@ -219,6 +231,9 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	t, u := tenantFrom(ctx), userFrom(ctx)
 	f := readIssueForm(r, t.SendDelay)
 	f.validate(memberFrom(ctx) != nil)
+	if _, ok := submissionToken(r); !ok {
+		f.Errors["submission"] = "Formularz wygasł. Odśwież stronę i wyślij ponownie."
+	}
 	if len(f.Errors) > 0 {
 		v := s.view(w, r, "Nowa sprawa", f)
 		v.Nav = "issues"
@@ -226,7 +241,21 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	when := sendAt(f.Delay, s.Store.Now())
-	issue, entry, err := s.Store.CreateIssueWith(ctx, t.ID, *u, store.NewIssue{Title: f.Title, Category: f.Category, Visibility: f.Visibility, Body: f.Body, Location: f.Location, SendAt: when, Attach: attachmentIDs(r)})
+	issue, entry, err := s.Store.CreateIssueWith(ctx, t.ID, *u, store.NewIssue{Title: f.Title, Category: f.Category, Visibility: f.Visibility, Body: f.Body, Location: f.Location, SendAt: when, Attach: attachmentIDs(r), Token: f.Token})
+	var dup *store.ErrDuplicate
+	if errors.As(err, &dup) { // the same form again: show the first result, create and tell nothing more
+		_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, "nowa-sprawa")
+		dup.EntryID = 0 // an issue is opened at its top, like after the first submission
+		s.duplicate(w, r, t, dup)
+		return
+	}
+	if errors.Is(err, store.ErrTokenReused) {
+		f.Errors["submission"] = "Ten formularz został już wysłany z inną treścią. Odśwież stronę, żeby wysłać nową sprawę."
+		v := s.view(w, r, "Nowa sprawa", f)
+		v.Nav = "issues"
+		s.render(w, r, http.StatusConflict, "issue_new.html", v)
+		return
+	}
 	var refused store.ErrAttachment
 	if errors.As(err, &refused) {
 		f.Errors["attachment"] = refused.Error()
@@ -239,6 +268,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, "nowa-sprawa")
 	var told map[int64]bool
 	if f.Delay != "now" {
 		told = s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
@@ -285,6 +315,9 @@ type issueData struct {
 	Back  string      // the list the user came from ("dalej"), only inside this community, else ""
 	Draft *entryDraft // typed text returned after a rejected POST; nil otherwise
 
+	// Token goes into the hidden field "submission" of the forms on the page.
+	Token string
+
 	History    []store.Transition // changes of status, oldest first
 	StatusForm *statusForm        // typed data returned after a rejected status change; nil otherwise
 
@@ -316,7 +349,7 @@ func (s *Server) issueView(w http.ResponseWriter, r *http.Request, issue store.I
 	if ms := t.Managers(); len(ms) > 0 {
 		manager = ms[0]
 	}
-	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelay}
+	d := issueData{Token: newToken(), Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelay}
 	d.CanWrite = (d.IsAuthor || isAdmin(ctx)) && !issue.Closed()
 	d.Closed = issue.Closed()
 	d.Back = safeNextIn(t.Slug, r.URL.Query().Get("dalej"))
@@ -407,9 +440,36 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		reject("Wpis jest pusty albo za długi (do 10 000 znaków).")
 		return
 	}
+	token, okToken := submissionToken(r)
+	if !okToken {
+		reject("Formularz wygasł. Odśwież stronę i wyślij ponownie.")
+		return
+	}
+	draft := "sprawa-" + strconv.FormatInt(issue.Number, 10)
+	// a duplicate or a refused file leaves the issue as it was
+	handle := func(err error) bool {
+		var dup *store.ErrDuplicate
+		switch {
+		case errors.As(err, &dup):
+			_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, draft)
+			s.duplicate(w, r, t, dup)
+		case errors.Is(err, store.ErrTokenReused):
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "token_reused"})
+			} else {
+				http.Error(w, "Ten formularz został już wysłany z inną treścią. Odśwież stronę.", http.StatusConflict)
+			}
+		default:
+			return false
+		}
+		return true
+	}
 	_ = s.Store.FollowIfUnset(ctx, issue.ID, u.ID)
 	if kind == "comment" {
-		entry, err := s.Store.AddEntryWith(ctx, t.ID, issue.ID, "comment", u.ID, u.ShortName(), body, attachmentIDs(r))
+		entry, err := s.Store.AddEntryWith(ctx, t.ID, issue.ID, "comment", u.ID, u.ShortName(), body, attachmentIDs(r), token)
+		if handle(err) {
+			return
+		}
 		var refused store.ErrAttachment
 		if errors.As(err, &refused) {
 			reject(refused.Error())
@@ -419,13 +479,17 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+		_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, draft)
 		s.notify(ctx, event{Kind: "comment", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
 		http.Redirect(w, r, back+"#wpis-"+strconv.FormatInt(entry.ID, 10), http.StatusSeeOther)
 		return
 	}
 	choice := formDelay(r, t.SendDelay)
 	when := sendAt(choice, s.Store.Now())
-	entry, err := s.Store.ScheduleMessageWith(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when, attachmentIDs(r))
+	entry, err := s.Store.ScheduleMessageWith(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when, attachmentIDs(r), token)
+	if handle(err) {
+		return
+	}
 	var refused store.ErrAttachment
 	if errors.As(err, &refused) {
 		reject(refused.Error())
@@ -439,6 +503,7 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	_ = s.Store.DeleteDraft(ctx, t.ID, u.ID, draft)
 	if choice != "now" {
 		s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
 		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(when)))
@@ -849,4 +914,22 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setFlash(w, "Zapisano ustawienia powiadomień.")
 	http.Redirect(w, r, "/"+tenantFrom(ctx).Slug+"/ustawienia", http.StatusSeeOther)
+}
+
+// duplicate answers a form that was already submitted: the person lands where the first submission went.
+func (s *Server) duplicate(w http.ResponseWriter, r *http.Request, t *store.Tenant, dup *store.ErrDuplicate) {
+	issue, err := s.Store.IssueByID(r.Context(), t.ID, dup.IssueID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	url := fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number)
+	if dup.EntryID > 0 {
+		url += "#wpis-" + strconv.FormatInt(dup.EntryID, 10)
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true, "url": url})
+		return
+	}
+	http.Redirect(w, r, url, http.StatusSeeOther)
 }

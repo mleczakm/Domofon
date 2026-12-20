@@ -347,6 +347,9 @@ func (s *Store) Cleanup(ctx context.Context) error {
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM email_tokens WHERE expires_at < ?`, Format(s.Now().Add(-7*24*time.Hour))); err != nil {
 		return err
 	}
+	if err := s.cleanupDrafts(ctx); err != nil {
+		return err
+	}
 	_, err := s.CleanupAttachments(ctx)
 	return err
 }

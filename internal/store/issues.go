@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -265,6 +266,8 @@ type NewIssue struct {
 	Location                          string // optional, up to 100 characters
 	SendAt                            time.Time
 	Attach                            []int64 // files uploaded earlier by the author
+	// Token makes the creation idempotent: the same token again returns *ErrDuplicate.
+	Token string
 }
 
 // CreateIssueWith adds an issue with its first message; the author follows and supports it.
@@ -275,6 +278,9 @@ func (s *Store) CreateIssueWith(ctx context.Context, tenantID int64, author User
 		return Issue{}, Entry{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.claimSubmission(ctx, tx, author.ID, n.Token, "issue", Fingerprint(strconv.FormatInt(tenantID, 10), title, category, visibility, body, n.Location, fmt.Sprint(n.Attach))); err != nil {
+		return Issue{}, Entry{}, err
+	}
 	now := s.ts()
 	var number int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE tenant_id = ?`, tenantID).Scan(&number); err != nil {
@@ -297,6 +303,9 @@ func (s *Store) CreateIssueWith(ctx context.Context, tenantID int64, author User
 	}
 	entryID, _ := res.LastInsertId()
 	if err := s.attachTx(ctx, tx, tenantID, issueID, entryID, author.ID, n.Attach); err != nil {
+		return Issue{}, Entry{}, err
+	}
+	if err := s.finishSubmission(ctx, tx, author.ID, n.Token, issueID, entryID); err != nil {
 		return Issue{}, Entry{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (issue_id, user_id, active) VALUES (?, ?, 1)`, issueID, author.ID); err != nil {
@@ -594,19 +603,23 @@ func (s *Store) Entries(ctx context.Context, tenantID, issueID, viewer int64) ([
 // AddEntry appends a comment, status note or manager reply to an issue's timeline.
 // A manager reply marks the issue answered. Messages to the manager use ScheduleMessage.
 func (s *Store) AddEntry(ctx context.Context, tenantID, issueID int64, kind string, authorID int64, label, body string) (Entry, error) {
-	return s.AddEntryWith(ctx, tenantID, issueID, kind, authorID, label, body, nil)
+	return s.AddEntryWith(ctx, tenantID, issueID, kind, authorID, label, body, nil, "")
 }
 
-// AddEntryWith is AddEntry with files the author uploaded earlier (their ids).
-func (s *Store) AddEntryWith(ctx context.Context, tenantID, issueID int64, kind string, authorID int64, label, body string, attach []int64) (Entry, error) {
+// AddEntryWith is AddEntry with files the author uploaded earlier (their ids) and an optional submission
+// token: a second call with the same token returns *ErrDuplicate instead of adding another entry.
+func (s *Store) AddEntryWith(ctx context.Context, tenantID, issueID int64, kind string, authorID int64, label, body string, attach []int64, token string) (Entry, error) {
 	if kind == "to_manager" {
-		return s.ScheduleMessageWith(ctx, tenantID, issueID, authorID, label, body, s.Now(), attach)
+		return s.ScheduleMessageWith(ctx, tenantID, issueID, authorID, label, body, s.Now(), attach, token)
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Entry{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.claimSubmission(ctx, tx, authorID, token, "entry", Fingerprint(kind, fmt.Sprint(issueID), body, fmt.Sprint(attach))); err != nil {
+		return Entry{}, err
+	}
 	now := s.ts()
 	var author any
 	if authorID > 0 {
@@ -619,6 +632,9 @@ func (s *Store) AddEntryWith(ctx context.Context, tenantID, issueID int64, kind 
 	}
 	id, _ := res.LastInsertId()
 	if err := s.attachTx(ctx, tx, tenantID, issueID, id, authorID, attach); err != nil {
+		return Entry{}, err
+	}
+	if err := s.finishSubmission(ctx, tx, authorID, token, issueID, id); err != nil {
 		return Entry{}, err
 	}
 	if kind == "manager_reply" {

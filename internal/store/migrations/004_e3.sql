@@ -105,6 +105,8 @@ CREATE TABLE submissions (
     user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     token      TEXT    NOT NULL,
     kind       TEXT    NOT NULL,
+    -- what was submitted, so that a token used again for different content is noticed
+    fingerprint TEXT   NOT NULL DEFAULT '',
     issue_id   INTEGER,
     entry_id   INTEGER,
     created_at TEXT    NOT NULL,

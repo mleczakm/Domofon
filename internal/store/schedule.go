@@ -4,22 +4,27 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
 // ScheduleMessage queues a message to the manager that goes out at sendAt.
 // It refuses a closed issue.
 func (s *Store) ScheduleMessage(ctx context.Context, tenantID, issueID, authorID int64, label, body string, sendAt time.Time) (Entry, error) {
-	return s.ScheduleMessageWith(ctx, tenantID, issueID, authorID, label, body, sendAt, nil)
+	return s.ScheduleMessageWith(ctx, tenantID, issueID, authorID, label, body, sendAt, nil, "")
 }
 
-// ScheduleMessageWith also attaches files the author uploaded earlier, in the same transaction.
-func (s *Store) ScheduleMessageWith(ctx context.Context, tenantID, issueID, authorID int64, label, body string, sendAt time.Time, attach []int64) (Entry, error) {
+// ScheduleMessageWith also attaches files the author uploaded earlier, in the same transaction. A non-empty
+// token makes the call idempotent: a second call with the same token returns *ErrDuplicate.
+func (s *Store) ScheduleMessageWith(ctx context.Context, tenantID, issueID, authorID int64, label, body string, sendAt time.Time, attach []int64, token string) (Entry, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Entry{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := s.claimSubmission(ctx, tx, authorID, token, "message", Fingerprint("to_manager", fmt.Sprint(issueID), body, fmt.Sprint(attach))); err != nil {
+		return Entry{}, err
+	}
 	var status string
 	if err := tx.QueryRowContext(ctx, `SELECT status FROM issues WHERE id = ? AND tenant_id = ?`, issueID, tenantID).Scan(&status); err != nil {
 		return Entry{}, notFound(err)
@@ -35,6 +40,9 @@ func (s *Store) ScheduleMessageWith(ctx context.Context, tenantID, issueID, auth
 	}
 	id, _ := res.LastInsertId()
 	if err := s.attachTx(ctx, tx, tenantID, issueID, id, authorID, attach); err != nil {
+		return Entry{}, err
+	}
+	if err := s.finishSubmission(ctx, tx, authorID, token, issueID, id); err != nil {
 		return Entry{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE issues SET last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID); err != nil {
