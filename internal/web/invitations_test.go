@@ -336,6 +336,7 @@ func TestTenantChangeRejectsResidentsAndKeepsOwners(t *testing.T) {
 
 	var imp struct {
 		Error        string
+		Token        string
 		Leaving      []memberImpactJSON
 		Staying      []memberImpactJSON
 		Consequences []string
@@ -352,7 +353,30 @@ func TestTenantChangeRejectsResidentsAndKeepsOwners(t *testing.T) {
 	if m, _ := e.st.Membership(ctx, tw.tenant.ID, tenant.ID); m.Status != "approved" {
 		t.Fatal("preview changed the membership")
 	}
-	if code := tw.admin.postJSON("/dom/admin/lokale/12/najemca", url.Values{"confirm": {"1"}, "invite_email": {"nowy@example.com"}}, &imp); code != http.StatusOK || imp.Removed != 1 || imp.Kept != 1 || imp.InvitationID == 0 {
+	// a confirmation without the token of the preview, or after the list changed, is refused
+	token := imp.Token
+	if token == "" {
+		t.Fatal("no token in the preview")
+	}
+	var stale struct{ Error string }
+	if code := tw.admin.postJSON("/dom/admin/lokale/12/najemca", url.Values{"confirm": {"1"}, "invite_email": {"nowy@example.com"}}, &stale); code != http.StatusConflict || stale.Error != "preview_changed" {
+		t.Fatalf("no token: %d %+v", code, stale)
+	}
+	later, _ := e.st.CreateUser(ctx, store.User{Email: "pozniej@example.com", FirstName: "Pola", LastName: "Później", PasswordHash: "x"})
+	lm, _ := e.st.CreateMembership(ctx, tw.tenant.ID, later.ID, "12", "resident")
+	if _, err := e.st.DecideMember(ctx, tw.tenant.ID, lm.ID, store.User{}, "approved", ""); err != nil {
+		t.Fatal(err)
+	}
+	if code := tw.admin.postJSON("/dom/admin/lokale/12/najemca", url.Values{"confirm": {"1"}, "token": {token}, "invite_email": {"nowy@example.com"}}, &stale); code != http.StatusConflict || stale.Error != "preview_changed" {
+		t.Fatalf("stale token: %d %+v", code, stale)
+	}
+	if m, _ := e.st.Membership(ctx, tw.tenant.ID, later.ID); m.Status != "approved" {
+		t.Fatal("a stale confirmation removed somebody")
+	}
+	if _, err := e.st.DB.Exec(`DELETE FROM memberships WHERE id = ?`, lm.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code := tw.admin.postJSON("/dom/admin/lokale/12/najemca", url.Values{"confirm": {"1"}, "token": {token}, "invite_email": {"nowy@example.com"}}, &imp); code != http.StatusOK || imp.Removed != 1 || imp.Kept != 1 || imp.InvitationID == 0 {
 		t.Fatalf("apply: %d %+v", code, imp)
 	}
 	if m, _ := e.st.Membership(ctx, tw.tenant.ID, tenant.ID); m.Status != "rejected" || m.RejectReason != store.ReasonTenantChanged {
@@ -373,7 +397,7 @@ func TestTenantChangeRejectsResidentsAndKeepsOwners(t *testing.T) {
 	if len(list.Invitations) != 1 || list.Invitations[0].Email != "nowy@example.com" || list.Invitations[0].Unit != "12" || !list.Invitations[0].Targeted {
 		t.Fatalf("invitations: %+v", list)
 	}
-	if code := tw.admin.postJSON("/dom/admin/lokale/12/najemca", url.Values{"confirm": {"1"}, "invite_email": {"zly"}}, nil); code != http.StatusUnprocessableEntity {
+	if code := tw.admin.postJSON("/dom/admin/lokale/12/najemca", url.Values{"confirm": {"1"}, "token": {token}, "invite_email": {"zly"}}, nil); code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad e-mail: %d", code)
 	}
 	if err := e.st.SetUnits(ctx, tw.tenant.ID, []string{"12", "15"}); err != nil {

@@ -316,6 +316,11 @@ func (s *Server) listAnnouncements(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if !wantsJSON(r) { // a link from a notification or an e-mail: a readable page that needs no script
+		v := s.view(w, r, "Ogłoszenia", announcementsPage{Items: list, Archive: r.URL.Query().Get("tab") == "archiwum", CanManage: admin})
+		s.render(w, r, http.StatusOK, "announcements.html", v)
+		return
+	}
 	out := []announcementJSON{}
 	for _, a := range list {
 		out = append(out, s.announcementView(a))
@@ -340,7 +345,20 @@ func (s *Server) showAnnouncement(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	if !wantsJSON(r) {
+		v := s.view(w, r, a.Title, announcementsPage{Items: []store.Announcement{a}, One: true, CanManage: admin})
+		s.render(w, r, http.StatusOK, "announcements.html", v)
+		return
+	}
 	writeJSON(w, http.StatusOK, s.announcementView(a))
+}
+
+// announcementsPage is the data of announcements.html: the list (current or archive) or one announcement.
+type announcementsPage struct {
+	Items     []store.Announcement
+	Archive   bool
+	One       bool
+	CanManage bool
 }
 
 // RunAnnouncements publishes the scheduled and archives the expired announcements, once a minute.

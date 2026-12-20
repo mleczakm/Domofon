@@ -444,3 +444,34 @@ func TestDefaultThresholdsAreThreeSevenFourteenThirty(t *testing.T) {
 		t.Fatalf("Christmas: %d", got)
 	}
 }
+
+// Silence is counted only from a delivery that is confirmed: a message that failed, was only simulated or
+// has an unknown outcome starts no waiting period and offers no nudge.
+func TestSilenceIsNotCountedWithoutConfirmedDelivery(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	e.clock(at("2026-03-02", 9))
+	tw.newIssue(tw.jan, "Brama garażowa", "all", "now")
+	e.flush()
+	for _, delivery := range []string{"simulated", "unknown", "smtp"} {
+		if _, err := e.st.DB.Exec(`UPDATE entries SET state = 'sent', delivery = ?, sent_at = ? WHERE kind = 'to_manager'`, delivery, store.Format(at("2026-03-02", 9))); err != nil {
+			t.Fatal(err)
+		}
+		e.clock(at("2026-03-12", 9)) // eight working days later
+		st := tw.rem(tw.jan, 1)
+		confirmed := delivery == "smtp"
+		if confirmed && (!st.Waiting || st.Level == 0 || !st.CanNudge) {
+			t.Fatalf("%s: %+v", delivery, st)
+		}
+		if !confirmed && (st.Waiting || st.Level != 0 || st.CanNudge) {
+			t.Fatalf("%s counted silence: %+v", delivery, st)
+		}
+	}
+	// a message that never left the server
+	if _, err := e.st.DB.Exec(`UPDATE entries SET state = 'failed', delivery = '', sent_at = NULL WHERE kind = 'to_manager'`); err != nil {
+		t.Fatal(err)
+	}
+	if st := tw.rem(tw.jan, 1); st.Waiting || st.CanNudge || st.Level != 0 {
+		t.Fatalf("failed delivery counted silence: %+v", st)
+	}
+}

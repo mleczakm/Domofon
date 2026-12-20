@@ -31,7 +31,6 @@ type Metrics struct {
 	From, To time.Time `json:"-"`
 	Issues   int       `json:"issues"`
 	Excluded struct {
-		Private      int `json:"private"`
 		NotDelivered int `json:"not_delivered"`
 	} `json:"excluded"`
 	FirstReply struct {
@@ -41,9 +40,10 @@ type Metrics struct {
 		Measure
 	} `json:"resolution"`
 	Unanswered struct {
-		N             int `json:"n"`
-		Denominator   int `json:"denominator"`
-		ThresholdDays int `json:"threshold_days"`
+		N             int  `json:"n"`
+		Denominator   int  `json:"denominator"`
+		ThresholdDays int  `json:"threshold_days"`
+		Suppressed    bool `json:"suppressed"`
 	} `json:"unanswered"`
 	Categories []CategoryStat `json:"categories"`
 	MinGroup   int            `json:"min_group"`
@@ -63,7 +63,8 @@ func measure(vals []float64, denominator int) Measure {
 	switch {
 	case len(vals) == 0:
 	case len(vals) < MinGroup:
-		m.Suppressed = true
+		// a small group is not shown at all, not even its size
+		return Measure{Suppressed: true}
 	default:
 		x := median(vals)
 		m.MedianHours = &x
@@ -71,17 +72,13 @@ func measure(vals []float64, denominator int) Measure {
 	return m
 }
 
-// MetricsOf computes the statistics of issues created in [from, to). Private issues are not counted at all,
-// and figures built on fewer than MinGroup issues are hidden. An issue that has not been answered is never
+// MetricsOf computes the statistics of issues created in [from, to). Private issues are not counted at all
+// and leave no trace in the result (not even their number), and figures built on fewer than MinGroup issues are hidden. An issue that has not been answered is never
 // counted as a zero.
 func (s *Store) MetricsOf(ctx context.Context, tenantID int64, from, to time.Time, unansweredDays int) (Metrics, error) {
 	var m Metrics
 	m.From, m.To, m.MinGroup = from, to, MinGroup
 	m.Unanswered.ThresholdDays = unansweredDays
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM issues WHERE tenant_id = ? AND visibility = 'private' AND created_at >= ? AND created_at < ?`,
-		tenantID, Format(from), Format(to)).Scan(&m.Excluded.Private); err != nil {
-		return m, err
-	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, i.category, i.location, COALESCE(i.resolved_at, ''),
 		COALESCE((SELECT MIN(e.sent_at) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' AND e.delivery IN ('smtp', 'manual')), '')
 		FROM issues i WHERE i.tenant_id = ? AND i.visibility = 'all' AND i.created_at >= ? AND i.created_at < ?`, tenantID, Format(from), Format(to))
@@ -154,6 +151,10 @@ func (s *Store) MetricsOf(ctx context.Context, tenantID int64, from, to time.Tim
 			resol = append(resol, r.resolved.Sub(r.sent).Hours())
 		}
 	}
+	if m.Unanswered.Denominator < MinGroup {
+		m.Unanswered.N, m.Unanswered.Denominator = 0, 0
+		m.Unanswered.Suppressed = true
+	}
 	m.FirstReply.Measure = measure(first, delivered)
 	m.Resolution.Measure = measure(resol, delivered)
 	// small categories are merged so that nobody can be picked out
@@ -169,7 +170,7 @@ func (s *Store) MetricsOf(ctx context.Context, tenantID int64, from, to time.Tim
 	sort.Slice(m.Categories, func(a, b int) bool { return m.Categories[a].Category < m.Categories[b].Category })
 	if other.Issues > 0 {
 		if other.Issues < MinGroup {
-			other.Suppressed, other.Repeats = true, 0
+			other.Suppressed, other.Issues, other.Repeats = true, 0, 0
 		}
 		m.Categories = append(m.Categories, other)
 	}

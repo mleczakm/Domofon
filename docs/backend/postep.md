@@ -88,3 +88,18 @@ Testy: `go vet ./...`, `go test -race -count=1 ./...`, `node --test cloudflare/e
 - `FILES_DIR` i katalog `<kopia>.files` w kopiach zapasowych; harmonogram `domofon backup` + `domofon restore-check` (B22/B23 przed pierwszą migracją na środowisku nielokalnym).
 - `WEBPUSH_ENABLED=1`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`domofon vapid-keys`); `static/sw.js` w UI.
 - `DEMO_ENABLED=1` (opcjonalnie), `RAW_MAIL_RETENTION_DAYS` (domyślnie 90), adres eskalacji każdej wspólnoty, Worker i `EMAIL_WEBHOOK_SECRET`.
+
+## Poprawka `codex/domofon-ready-e5-fix2` (zgłoszenia z przeglądu UI)
+
+| Zgłoszenie | Zmiana |
+|---|---|
+| B02: kolejka ujawnia numer cudzej prywatnej sprawy; `mark_sent`/`resend` działały na cudzym prywatnym wpisie | `GET /{t}/admin/kolejka`: pozycje cudzych spraw prywatnych są pomijane (JSON: `hidden` = ich liczba, bez żadnej identyfikacji; liczniki `failed`/`unsure` obejmują wszystko). `POST /{t}/admin/kolejka/{id}/ponow` na cudzym prywatnym wpisie → 404. Autor obsługuje swój wpis w sprawie, jak dotąd. |
+| B02: podgląd blokady/odblokowania podaje liczbę prywatnych spraw | `consequences` liczy tylko sprawy widoczne dla sąsiadów; o prywatnych nie ma słowa. |
+| B14: `can_nudge=true` bez potwierdzonej wysyłki | Okres oczekiwania zaczyna się dopiero od wiadomości ze `state='sent'` i `delivery` innym niż `simulated`/`unknown`; bez niej sprawa nie jest „oczekująca” (`waiting=false`, `level=0`, `can_nudge=false`). Dawny fallback na `created_at` usunięty. **Uwaga:** dane dev z `delivery='simulated'` nie wywołują już przypomnień. |
+| B18: potwierdzenie zmiany najemcy z nieaktualnego podglądu | Podgląd (409 `confirm_required`) zwraca `token`; `confirm=1` wymaga `token` z podglądu. Zmieniona lista osób lub brak tokenu → 409 `preview_changed` + nowy podgląd i token. |
+| B20: odnośniki HTML do ogłoszeń | `GET /{t}/ogloszenia` i `/{t}/ogloszenia/{id}` bez `Accept: application/json` zwracają stronę HTML (`templates/announcements.html`, minimalna; Codex może ją przestylować), działa bez JS. `store.Notification.Path(slug)` daje cel powiadomienia (sprawa lub ogłoszenia) — szablon powiadomień powinien go użyć zamiast `/sprawy/{{.Number}}` (dla ogłoszeń `Number=0`). |
+| B19: flaga demo dla landing page | `View.DemoEnabled` (z `DEMO_ENABLED`). |
+| B21: liczba prywatnych spraw i rozmiary chronionych grup | Usunięto `excluded.private`. Ukryta miara (`suppressed`) ma `n=0`, `denominator=0`; „pozostałe” bez liczby spraw; `unanswered` ma `suppressed` i zerowe liczby przy mianowniku < 5. |
+| B23: globalna podmiana tekstu przy anonimizacji | Podmiana tylko całych słów (nie w odmianie ani w nazwisku podwójnym), w wpisach autora pełna i skrócona forma; w cudzych tekstach, powiadomieniach i poczcie tylko pełne imię i nazwisko i tylko gdy nikt inny nie ma tego samego imienia i nazwiska. Podgląd zwraca `texts.entries`, `texts.notifications`, `texts.outbox` (liczba zmienianych wierszy) zamiast `entries.body`/`outbox`. |
+
+Testy regresji: `TestQueueViewControlledRetryAndPrivacy`, `TestBlockPreviewDoesNotRevealPrivateIssues`, `TestSilenceIsNotCountedWithoutConfirmedDelivery`, `TestAnnouncementLinksOpenAReadablePageWithoutScript`, `TestAnonymizationDoesNotRewriteMentionsOfNamesakes`, rozszerzone `TestMetricsKnownDataset` i test zmiany najemcy.

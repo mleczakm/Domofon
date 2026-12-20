@@ -55,7 +55,7 @@ func (s *Server) adminData(r *http.Request) (adminData, error) {
 		return d, err
 	}
 	d.Units = strings.Join(units, ", ")
-	if d.Queue, err = s.Store.Queue(ctx, t.ID); err != nil {
+	if d.Queue, err = s.Store.Queue(ctx, t.ID, u.ID); err != nil {
 		return d, err
 	}
 	d.Readiness, err = s.readiness(r)

@@ -571,7 +571,7 @@ func TestImportantAdminActionsNeedConfirmationAndAreLogged(t *testing.T) {
 		t.Fatalf("consequences: %d %+v", code, sk)
 	}
 	all := strings.Join(sk.Consequences, "\n")
-	if !strings.Contains(all, "prywatne (1)") || !strings.Contains(all, "Zaplanowane wiadomości do zarządcy (2)") {
+	if strings.Contains(strings.ToLower(all), "prywatn") || !strings.Contains(all, "Zaplanowane wiadomości do zarządcy (2)") {
 		t.Fatalf("consequences miss the numbers: %s", all)
 	}
 	if strings.Contains(all, "pleśni") || strings.Contains(all, "Brama") {
@@ -870,6 +870,7 @@ func TestQueueViewControlledRetryAndPrivacy(t *testing.T) {
 
 	var q struct {
 		Failed int `json:"failed"`
+		Hidden int `json:"hidden"`
 		Items  []struct {
 			EntryID     int64  `json:"entry_id"`
 			IssueNumber int64  `json:"issue_number"`
@@ -879,15 +880,25 @@ func TestQueueViewControlledRetryAndPrivacy(t *testing.T) {
 			Label       string `json:"failure_label"`
 		}
 	}
-	if code := tw.admin.getJSON("/dom/admin/kolejka", &q); code != http.StatusOK || q.Failed != 2 || len(q.Items) != 2 {
+	if code := tw.admin.getJSON("/dom/admin/kolejka", &q); code != http.StatusOK || q.Failed != 2 || q.Hidden != 1 || len(q.Items) != 1 {
 		t.Fatalf("queue: %d %+v", code, q)
 	}
 	for _, it := range q.Items {
 		if it.State != "failed" || !it.CanRetry || it.Label == "" {
 			t.Fatalf("item: %+v", it)
 		}
-		if it.IssueNumber == 2 && it.Title != "(prywatna sprawa)" {
-			t.Fatalf("a private title in the queue: %q", it.Title)
+		if it.IssueNumber == 2 {
+			t.Fatalf("a private issue of somebody else in the queue: %+v", it)
+		}
+	}
+	// the administrator cannot touch the private message, not even to mark it delivered
+	var private int64
+	if err := e.st.DB.QueryRow(`SELECT e.id FROM entries e JOIN issues i ON i.id = e.issue_id WHERE i.visibility = 'private'`).Scan(&private); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"mark_sent", "resend"} {
+		if code, _ := tw.admin.post(fmt.Sprintf("/dom/admin/kolejka/%d/ponow", private), url.Values{"action": {action}, "confirm": {"1"}}); code != http.StatusNotFound {
+			t.Fatalf("%s on a private message by an administrator: %d", action, code)
 		}
 	}
 	if code, _ := tw.jan.get("/dom/admin/kolejka"); code != http.StatusForbidden {
@@ -919,7 +930,7 @@ func TestQueueViewControlledRetryAndPrivacy(t *testing.T) {
 	}
 	// a message of another community cannot be reached through this one
 	tw2 := e.town("dom2", "zarzad2@example.com", "", "admin2@dom2.example.com")
-	if code := tw2.admin.postJSON(fmt.Sprintf("/dom2/admin/kolejka/%d/ponow", q.Items[0].EntryID), url.Values{"action": {"resend"}}, nil); code != http.StatusNotFound {
+	if code := tw2.admin.postJSON(fmt.Sprintf("/dom2/admin/kolejka/%d/ponow", first), url.Values{"action": {"resend"}}, nil); code != http.StatusNotFound {
 		t.Fatalf("cross-community retry: %d", code)
 	}
 	// logged without text
@@ -965,5 +976,20 @@ func TestReadinessReportsWhatIsMissingWithoutSecrets(t *testing.T) {
 	}
 	if code, _ := tw.jan.get("/dom/admin/gotowosc"); code != http.StatusForbidden {
 		t.Fatal(code)
+	}
+}
+
+func TestBlockPreviewDoesNotRevealPrivateIssues(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzad@example.com", "", "admin@dom.example.com")
+	tw.newIssue(tw.jan, "Brama garażowa", "all", "1h")
+	tw.newIssue(tw.jan, "Sprawa wstydliwa", "private", "1h")
+	jan := mustUser(t, e, tw.janEmail)
+	mem, _ := e.st.Membership(context.Background(), tw.tenant.ID, jan.ID)
+	for _, decision := range []string{"block", "unblock"} {
+		code, body := tw.admin.get(fmt.Sprintf("/dom/admin/czlonkowie/%d/skutki?decision=%s", mem.ID, decision))
+		if code != http.StatusOK || strings.Contains(strings.ToLower(body), "prywatn") {
+			t.Fatalf("%s preview: %d %s", decision, code, body)
+		}
 	}
 }

@@ -835,6 +835,17 @@ type Notification struct {
 	Read      bool
 }
 
+// Path is where a notification leads: its issue, or the announcements for an announcement.
+func (n Notification) Path(slug string) string {
+	switch {
+	case n.Number > 0:
+		return fmt.Sprintf("/%s/sprawy/%d", slug, n.Number)
+	case n.Kind == "announcement":
+		return "/" + slug + "/ogloszenia"
+	}
+	return "/" + slug + "/"
+}
+
 // AddNotification stores an in-app notice for a user.
 func (s *Store) AddNotification(ctx context.Context, tenantID, userID, issueID int64, kind, text string) error {
 	_, err := s.AddNotificationOnce(ctx, tenantID, userID, issueID, kind, text, "")

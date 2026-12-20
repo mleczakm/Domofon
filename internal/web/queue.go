@@ -65,7 +65,7 @@ func (s *Server) readiness(r *http.Request) (readiness, error) {
 		out.LastSentAt = stats.LastSentAt.UTC().Format(time.RFC3339)
 	}
 	add("last_send", !stats.LastSentAt.IsZero(), false, "Poczta już raz wyszła", "Jeszcze nic nie wysłano: wyślij próbną sprawę z opóźnieniem „Od razu”.")
-	q, err := s.Store.Queue(ctx, t.ID)
+	q, err := s.Store.Queue(ctx, t.ID, userFrom(ctx).ID)
 	if err != nil {
 		return out, err
 	}
@@ -110,7 +110,7 @@ type queueItemJSON struct {
 }
 
 func (s *Server) queueJSON(w http.ResponseWriter, r *http.Request) {
-	q, err := s.Store.Queue(r.Context(), tenantFrom(r.Context()).ID)
+	q, err := s.Store.Queue(r.Context(), tenantFrom(r.Context()).ID, userFrom(r.Context()).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -124,7 +124,7 @@ func (s *Server) queueJSON(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, j)
 	}
-	body := map[string]any{"scheduled": q.Scheduled, "queued": q.Queued, "retrying": q.Retrying, "failed": q.Failed, "unsure": q.Unsure, "items": items}
+	body := map[string]any{"scheduled": q.Scheduled, "queued": q.Queued, "retrying": q.Retrying, "failed": q.Failed, "unsure": q.Unsure, "hidden": q.Hidden, "items": items}
 	if !q.OldestPendingAt.IsZero() {
 		body["oldest_pending_at"] = q.OldestPendingAt.UTC().Format(time.RFC3339)
 	}
@@ -144,8 +144,8 @@ func (s *Server) retryFromQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issue, err := s.Store.IssueByID(ctx, t.ID, issueID)
-	if err != nil {
-		s.notFound(w, r)
+	if err != nil || (issue.Visibility == "private" && issue.AuthorID != u.ID) {
+		s.notFound(w, r) // a private issue of somebody else does not exist for an administrator
 		return
 	}
 	confirm := r.PostFormValue("confirm") == "1"

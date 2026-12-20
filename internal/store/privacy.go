@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -201,7 +203,6 @@ func (s *Store) AnonymizeUser(ctx context.Context, userID int64, preview bool) (
 		table, count, update string
 		args                 []any
 	}
-	like := func(v string) string { return "%" + v + "%" }
 	ops := []op{
 		{"sessions", `SELECT COUNT(*) FROM sessions WHERE user_id = ?`, `DELETE FROM sessions WHERE user_id = ?`, []any{userID}},
 		{"push_subscriptions", `SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?`, `DELETE FROM push_subscriptions WHERE user_id = ?`, []any{userID}},
@@ -215,17 +216,6 @@ func (s *Store) AnonymizeUser(ctx context.Context, userID int64, preview bool) (
 			[]any{userID, anonName, userID, anonName, userID, userID}},
 		{"memberships", `SELECT COUNT(*) FROM memberships WHERE user_id = ? AND status != 'blocked'`, `UPDATE memberships SET status = 'blocked', reject_reason = 'Konto zanonimizowane', digest = 'off' WHERE user_id = ?`, []any{userID}},
 	}
-	// copies of the name and address in texts
-	if full != "" {
-		ops = append(ops,
-			op{"entries.body", `SELECT COUNT(*) FROM entries WHERE body LIKE ?`, `UPDATE entries SET body = REPLACE(body, ?, ?) WHERE body LIKE ?`, []any{full, anonName, like(full)}},
-			op{"notifications.text", `SELECT COUNT(*) FROM notifications WHERE text LIKE ? OR user_id = ?`, `UPDATE notifications SET text = REPLACE(text, ?, ?) WHERE text LIKE ?`, []any{full, anonName, like(full)}},
-			op{"outbox", `SELECT COUNT(*) FROM outbox WHERE body LIKE ? OR subject LIKE ? OR to_addr = ?`, `UPDATE outbox SET body = REPLACE(body, ?, ?), subject = REPLACE(subject, ?, ?) WHERE body LIKE ? OR subject LIKE ?`,
-				[]any{full, anonName, full, anonName, like(full), like(full)}})
-	}
-	if short != "" && short != full {
-		ops = append(ops, op{"entries.body(short)", `SELECT COUNT(*) FROM entries WHERE body LIKE ?`, `UPDATE entries SET body = REPLACE(body, ?, ?) WHERE body LIKE ?`, []any{short, anonName, like(short)}})
-	}
 	ops = append(ops, op{"outbox.to_addr", `SELECT COUNT(*) FROM outbox WHERE to_addr = ?`, `UPDATE outbox SET to_addr = ?, body = '' WHERE to_addr = ?`, []any{fmt.Sprintf("usuniety-%d@anonim.invalid", userID), email}})
 	for _, o := range ops {
 		var n int
@@ -235,12 +225,6 @@ func (s *Store) AnonymizeUser(ctx context.Context, userID int64, preview bool) (
 			cargs = []any{userID}
 		case "admin_log":
 			cargs = []any{userID, userID}
-		case "entries.body", "entries.body(short)":
-			cargs = []any{like(map[bool]string{true: short, false: full}[o.table == "entries.body(short)"])}
-		case "notifications.text":
-			cargs = []any{like(full), userID}
-		case "outbox":
-			cargs = []any{like(full), like(full), email}
 		case "outbox.to_addr":
 			cargs = []any{email}
 		}
@@ -253,6 +237,11 @@ func (s *Store) AnonymizeUser(ctx context.Context, userID int64, preview bool) (
 				return plan, fmt.Errorf("%s: %w", o.table, err)
 			}
 		}
+	}
+	// copies of the name in texts: whole words only, in the person's own texts always and in other people's
+	// texts only when nobody else has the same name (otherwise a mention could be about somebody else)
+	if err := s.scrubName(ctx, tx, userID, full, short, preview, plan.Tables); err != nil {
+		return plan, err
 	}
 	plan.Tables["users"] = 1
 	if !preview {
@@ -270,4 +259,115 @@ func (s *Store) AnonymizeUser(ctx context.Context, userID int64, preview bool) (
 func sha256Hex(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
+}
+
+// nameRegexp matches a name as a whole word: not inside a longer word, a declined form or a double name.
+func nameRegexp(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}-])` + regexp.QuoteMeta(name) + `($|[^\p{L}\p{N}-])`)
+}
+
+func scrub(re *regexp.Regexp, text string) string {
+	// two passes: neighbouring matches share a delimiter
+	for i := 0; i < 2; i++ {
+		text = re.ReplaceAllString(text, "${1}"+anonName+"${2}")
+	}
+	return text
+}
+
+// scrubName replaces the name of an anonymised person in texts, as whole words only. In the person's own
+// entries both the full and the short form go; in other people's texts, notifications and mail only the full
+// name, and only when nobody else has the same name (otherwise a mention could be about somebody else).
+// The counts go to tables as "texts.<table>".
+func (s *Store) scrubName(ctx context.Context, tx *sql.Tx, userID int64, full, short string, preview bool, tables map[string]int) error {
+	if full == "" || full == anonName {
+		return nil
+	}
+	u, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	var same int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id != ? AND lower(first_name) = lower(?) AND lower(last_name) = lower(?)`, userID, u.FirstName, u.LastName).Scan(&same); err != nil {
+		return err
+	}
+	fullRe := nameRegexp(full)
+	var shortRe *regexp.Regexp
+	if short != "" && short != full {
+		shortRe = nameRegexp(short)
+	}
+	type job struct {
+		table string
+		cols  []string
+		where string
+		args  []any
+		res   []*regexp.Regexp
+	}
+	jobs := []job{{"entries", []string{"body"}, "author_id = ?", []any{userID}, []*regexp.Regexp{fullRe}}}
+	if shortRe != nil {
+		jobs[0].res = append(jobs[0].res, shortRe)
+	}
+	if same == 0 {
+		like := "%" + full + "%"
+		jobs = append(jobs,
+			job{"entries", []string{"body"}, "author_id IS NOT ? AND body LIKE ?", []any{userID, like}, []*regexp.Regexp{fullRe}},
+			job{"notifications", []string{"text"}, "user_id != ? AND text LIKE ?", []any{userID, like}, []*regexp.Regexp{fullRe}},
+			job{"outbox", []string{"subject", "body"}, "(body LIKE ? OR subject LIKE ?)", []any{like, like}, []*regexp.Regexp{fullRe}})
+	}
+	for _, j := range jobs {
+		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT id, %s FROM %s WHERE %s`, strings.Join(j.cols, ", "), j.table, j.where), j.args...)
+		if err != nil {
+			return err
+		}
+		type change struct {
+			id   int64
+			vals []string
+		}
+		var changes []change
+		for rows.Next() {
+			var id int64
+			vals := make([]string, len(j.cols))
+			ptrs := []any{&id}
+			for i := range vals {
+				ptrs = append(ptrs, &vals[i])
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			changed := false
+			for i, v := range vals {
+				nv := v
+				for _, re := range j.res {
+					nv = scrub(re, nv)
+				}
+				if nv != v {
+					vals[i], changed = nv, true
+				}
+			}
+			if changed {
+				changes = append(changes, change{id, vals})
+			}
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		tables["texts."+j.table] += len(changes)
+		if preview {
+			continue
+		}
+		for _, c := range changes {
+			set := make([]string, len(j.cols))
+			vals := make([]any, 0, len(j.cols)+1)
+			for i, col := range j.cols {
+				set[i] = col + " = ?"
+				vals = append(vals, c.vals[i])
+			}
+			vals = append(vals, c.id)
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET %s WHERE id = ?`, j.table, strings.Join(set, ", ")), vals...); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
