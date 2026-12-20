@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -382,11 +383,13 @@ type InboundOutcome struct {
 	Fresh bool // false: this Message-ID was stored before, nothing changed
 	ID    int64
 	Entry Entry // the manager's reply, when the mail was matched
+	Issue Issue // newly created manager issue, when applicable
 	Late  bool  // the reply came after the issue was closed; the issue stays closed
 }
 
 // Job kinds.
 const (
+	JobManagerIssue   = "manager_issue"   // ref = first manager message of a new issue
 	JobReplyNotify    = "reply_notify"    // ref = entry ID of a manager's reply
 	JobUnmatchedAlert = "unmatched_alert" // ref = inbound mail ID, for the community's administrators
 	JobAmbiguousAlert = "ambiguous_alert" // ref = inbound mail ID, for superadministrators
@@ -409,9 +412,13 @@ func (s *Store) RecordInbound(ctx context.Context, m InMail, label string) (Inbo
 	if m.IssueID > 0 {
 		iid = m.IssueID
 	}
+	storedStatus := m.Status
+	if storedStatus == "manager_issue" {
+		storedStatus = "unmatched" // changed to matched together with the new issue below
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO inbound_mail (message_id, envelope_to, from_addr, subject, body, raw, tenant_id, issue_id, status, note, received_at, restricted, candidates)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (message_id) DO NOTHING`,
-		m.MessageID, m.EnvelopeTo, m.From, m.Subject, m.Body, m.Raw, tid, iid, m.Status, m.Note, s.ts(), m.Restricted, m.Candidates)
+		m.MessageID, m.EnvelopeTo, m.From, m.Subject, m.Body, m.Raw, tid, iid, storedStatus, m.Note, s.ts(), m.Restricted, m.Candidates)
 	if err != nil {
 		return InboundOutcome{}, err
 	}
@@ -421,6 +428,53 @@ func (s *Store) RecordInbound(ctx context.Context, m InMail, label string) (Inbo
 	id, _ := res.LastInsertId()
 	out := InboundOutcome{Fresh: true, ID: id}
 	switch {
+	case m.Status == "manager_issue":
+		if m.TenantID <= 0 || m.Restricted {
+			return InboundOutcome{}, errors.New("manager message needs an unambiguous community")
+		}
+		authorID, err := s.managerIssueAuthor(ctx, tx, m.TenantID)
+		if err != nil {
+			return InboundOutcome{}, err
+		}
+		var number int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE tenant_id = ?`, m.TenantID).Scan(&number); err != nil {
+			return InboundOutcome{}, err
+		}
+		title := strings.Join(strings.Fields(m.Subject), " ")
+		if title == "" {
+			title = "Wiadomość od zarządcy"
+		}
+		if text := []rune(title); len(text) > 140 {
+			title = string(text[:140])
+		}
+		now := s.ts()
+		created, err := tx.ExecContext(ctx, `INSERT INTO issues (tenant_id, number, author_id, title, category, visibility, status, created_at, last_activity_at, source) VALUES (?, ?, ?, ?, 'inne', 'all', 'answered', ?, ?, 'manager')`, m.TenantID, number, authorID, title, now, now)
+		if err != nil {
+			return InboundOutcome{}, err
+		}
+		issueID, _ := created.LastInsertId()
+		entry, err := tx.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, created_at) VALUES (?, ?, 'manager_reply', NULL, ?, ?, 'done', ?)`, m.TenantID, issueID, label, m.Body, now)
+		if err != nil {
+			return InboundOutcome{}, err
+		}
+		entryID, _ := entry.LastInsertId()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO issue_transitions (tenant_id, issue_id, from_status, to_status, actor_label, reason, created_at) VALUES (?, ?, '', 'answered', ?, 'manual', ?)`, m.TenantID, issueID, label, now); err != nil {
+			return InboundOutcome{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE inbound_mail SET status = 'matched', issue_id = ? WHERE id = ?`, issueID, id); err != nil {
+			return InboundOutcome{}, err
+		}
+		if err := s.insertJob(ctx, tx, JobManagerIssue, m.TenantID, entryID); err != nil {
+			return InboundOutcome{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return InboundOutcome{}, err
+		}
+		if out.Issue, err = s.IssueByID(ctx, m.TenantID, issueID); err != nil {
+			return InboundOutcome{}, err
+		}
+		out.Entry, err = s.entry(ctx, entryID)
+		return out, err
 	case m.Status == "matched":
 		entryID, late, err := s.addReply(ctx, tx, m.TenantID, m.IssueID, label, m.Body)
 		if err != nil {
@@ -445,6 +499,28 @@ func (s *Store) RecordInbound(ctx context.Context, m InMail, label string) (Inbo
 		}
 	}
 	return out, tx.Commit()
+}
+
+// managerIssueAuthor returns a dedicated, unverified system identity without membership or login.
+func (s *Store) managerIssueAuthor(ctx context.Context, tx *sql.Tx, tenantID int64) (int64, error) {
+	var userID int64
+	err := tx.QueryRowContext(ctx, `SELECT user_id FROM manager_issue_authors WHERE tenant_id = ?`, tenantID).Scan(&userID)
+	if err == nil {
+		return userID, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO users (email, first_name, last_name, password_hash, created_at) VALUES ('domofon-system-' || lower(hex(randomblob(16))) || '@example.invalid', 'Zarządca', '', '!', ?)`, s.ts())
+	if err != nil {
+		return 0, err
+	}
+	userID, err = result.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO manager_issue_authors (tenant_id, user_id) VALUES (?, ?)`, tenantID, userID)
+	return userID, err
 }
 
 // addReply writes the manager's reply on an issue's timeline. An open issue becomes answered; a closed one
@@ -549,6 +625,16 @@ func scanInMail(rows *sql.Rows) ([]InMail, error) {
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// ManagerIssueByMessageID resolves an existing manager-originated conversation without relying on its subject.
+func (s *Store) ManagerIssueByMessageID(ctx context.Context, messageID string) (Issue, error) {
+	var tenantID, issueID int64
+	err := s.DB.QueryRowContext(ctx, `SELECT i.tenant_id, i.id FROM inbound_mail m JOIN issues i ON i.id = m.issue_id AND i.tenant_id = m.tenant_id WHERE m.message_id = ? AND m.status = 'matched' AND i.source = 'manager'`, strings.Trim(messageID, "<> ")).Scan(&tenantID, &issueID)
+	if err != nil {
+		return Issue{}, notFound(err)
+	}
+	return s.IssueByID(ctx, tenantID, issueID)
 }
 
 // InboundByID returns one received e-mail of a community.

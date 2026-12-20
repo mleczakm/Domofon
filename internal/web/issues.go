@@ -910,6 +910,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	p := *m
 	p.FollowNew, p.EmailReply, p.EmailNew, p.EmailComment, p.EmailStatus = on("follow_new"), on("email_reply"), on("email_new"), on("email_comment"), on("email_status")
 	p.NotifyScheduled, p.EmailScheduled, p.NotifySent, p.EmailSent = on("notify_scheduled"), on("email_scheduled"), on("notify_sent"), on("email_sent")
+	p.FollowManager, p.EmailManager = on("follow_manager"), on("email_manager")
 	// the digest settings are read only when the form sends them
 	if v, sent := r.PostForm["digest"]; sent && len(v) > 0 {
 		if v[0] != "off" && v[0] != "daily" {

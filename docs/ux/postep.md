@@ -93,3 +93,9 @@ Dodatkowa regresja B23: przy imiennikach `Łukasz Żak` i `łukasz żak` przeję
 Widok konta i ustawień sprawdzono w Chromium na syntetycznych danych w ciemnym motywie, na 1280 i 390 px, także dla superadministratora i bez JavaScriptu. Eksport jest w zwijanej sekcji ustawień; w miejscu usuwania jest tymczasowo kontakt w sprawie danych z powodu odtworzonego błędu B23. Poprawki są lokalne (`8317544`, `bfad524`, `3d68fcf`); nie wykonano wdrożenia.
 
 Na aktualnym kodzie przeszły `go test -race -count=1 ./...`, `go vet ./...`, testy Workera i `git diff --check`. Zestaw Chromium: 13 zaliczonych, 2 wykonywane i niezaliczone TODO (B14 kolejność potwierdzeń oraz B23 polskie litery imienników). Kod wyjścia test runnera dla TODO wynosi 0 i nie oznacza usunięcia tych błędów. Bezpośrednie API anonimizacji nadal wymaga poprawki backendu; UI samoobsługowego usunięcia pozostaje wyłączone.
+
+## Wiadomości inicjowane przez zarządcę
+
+Scalono lokalny interfejs z aktualnym `main`. Wdrożono tworzenie widocznej dla mieszkańców sprawy z nowej, podpisanej wiadomości z dokładnie skonfigurowanego adresu zarządcy, jeśli pasuje ona do jednej wspólnoty. Odpowiedzi w tym wątku są dopisywane do sprawy; nierozpoznane i niejednoznaczne wiadomości wymagają weryfikacji. Członek wspólnoty może osobno włączyć obserwowanie nowych wiadomości zarządcy i e-maile albo obserwować pojedynczą sprawę. Administrator może odpowiedzieć zarządcy w tym samym wątku. Migracja 007 zachowuje ustawienia powiadomień jako dobrowolne.
+
+Poprawiono kolejność potwierdzeń B14 i porównanie zarejestrowanych imienników w B23; obie regresje są zwykłymi testami, bez TODO. Ograniczenia anonimizacji swobodnych wzmianek i wyłączona ścieżka samoobsługowa pozostają opisane w `e5.md`.

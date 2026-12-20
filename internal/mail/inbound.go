@@ -258,7 +258,13 @@ func (rc *Receiver) Handle(ctx context.Context, d Delivery) (Result, error) {
 	} else if ok {
 		return Result{Status: "ignored", Note: "odpowiedź na test poczty wspólnoty"}, nil
 	}
-	res := rc.match(ctx, d, p)
+	res, found, err := rc.matchManagerThread(ctx, d, p)
+	if err != nil {
+		return Result{}, err
+	}
+	if !found {
+		res = rc.match(ctx, d, p)
+	}
 	if res.Tenant.ID > 0 && rc.Store.IsDemo(ctx, res.Tenant.ID) { // the demonstration community has no real mail
 		res = Result{Status: "ignored", Note: "wspólnota demonstracyjna nie przyjmuje poczty"}
 	}
@@ -275,7 +281,10 @@ func (rc *Receiver) Handle(ctx context.Context, d Delivery) (Result, error) {
 		return Result{Status: "duplicate"}, nil
 	}
 	res.Entry, res.Late, res.InboundID = out.Entry, out.Late, out.ID
-	if res.Status == "matched" && out.Entry.ID > 0 {
+	if out.Issue.ID > 0 {
+		res.Issue = out.Issue
+	}
+	if (res.Status == "matched" || res.Status == "manager_issue") && out.Entry.ID > 0 {
 		res.Skipped = rc.keepFiles(ctx, res, p.Files)
 	}
 	rc.Log.Info("inbound mail", "status", res.Status, "from", p.From, "tenant", res.Tenant.Slug, "issue", res.Issue.Number, "note", res.Note)
@@ -296,6 +305,46 @@ func managerLabel(p Parsed) string {
 		name = p.From
 	}
 	return name + " (zarządca)"
+}
+
+// matchManagerThread recognizes replies to an earlier incoming manager message. Existing Domofon
+// message IDs retain priority; multiple conflicting referenced issues are never silently combined.
+func (rc *Receiver) matchManagerThread(ctx context.Context, d Delivery, p Parsed) (Result, bool, error) {
+	refs := append(append([]string{}, p.InReplyTo...), p.References...)
+	for _, id := range refs {
+		if _, ok := rc.Addr.ParseMessageID(id); ok {
+			return Result{}, false, nil
+		}
+	}
+	var issue store.Issue
+	for _, id := range refs {
+		found, err := rc.Store.ManagerIssueByMessageID(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return Result{}, false, err
+		}
+		if issue.ID != 0 && issue.ID != found.ID {
+			return Result{Status: "ignored", Note: "niejednoznaczne odwołania do wątków"}, true, nil
+		}
+		issue = found
+	}
+	if issue.ID == 0 {
+		return Result{}, false, nil
+	}
+	tenant, err := rc.Store.TenantByID(ctx, issue.TenantID)
+	if err != nil {
+		return Result{}, false, err
+	}
+	if !tenant.AcceptsSender(p.From) {
+		return Result{Status: "ignored", Tenant: tenant, Note: "nadawca nie jest na liście zarządcy"}, true, nil
+	}
+	domain := p.From[strings.LastIndexByte(p.From, '@')+1:]
+	if rc.DKIM == nil || !rc.DKIM(d.Raw, domain) {
+		return Result{Status: "unmatched", Tenant: tenant, Note: "brak ważnego podpisu DKIM; sprawdź, czy list naprawdę jest od zarządcy"}, true, nil
+	}
+	return Result{Status: "matched", Tenant: tenant, Issue: issue}, true, nil
 }
 
 func (rc *Receiver) match(ctx context.Context, d Delivery, p Parsed) Result {
@@ -332,7 +381,26 @@ func (rc *Receiver) match(ctx context.Context, d Delivery, p Parsed) Result {
 		return Result{Status: "ignored", Tenant: tenant, Note: "nadawca " + p.From + " nie jest na liście zarządcy"}
 	}
 	if !ok {
-		return Result{Status: "unmatched", Tenant: tenant, Note: "brak numeru sprawy w wątku i w temacie"}
+		if len(p.InReplyTo) > 0 || len(p.References) > 0 {
+			return Result{Status: "unmatched", Tenant: tenant, Note: "odpowiedź dotyczy nierozpoznanego wątku; wymaga weryfikacji"}
+		}
+		// A new, public issue requires an explicitly configured address, not just an allowed domain.
+		// A valid aligned signature is mandatory here; otherwise the mail stays for review.
+		exact := false
+		for _, address := range tenant.Managers() {
+			if strings.EqualFold(strings.TrimSpace(address), p.From) {
+				exact = true
+				break
+			}
+		}
+		if !exact {
+			return Result{Status: "unmatched", Tenant: tenant, Note: "nowa wiadomość wymaga adresu wpisanego na liście zarządcy"}
+		}
+		domain := p.From[strings.LastIndexByte(p.From, '@')+1:]
+		if rc.DKIM == nil || !rc.DKIM(d.Raw, domain) {
+			return Result{Status: "unmatched", Tenant: tenant, Note: "brak ważnego podpisu DKIM; sprawdź, czy list naprawdę jest od zarządcy"}
+		}
+		return Result{Status: "manager_issue", Tenant: tenant}
 	}
 	domain := p.From[strings.LastIndexByte(p.From, '@')+1:]
 	issue, err := rc.Store.IssueByNumber(ctx, tenant.ID, ref.Number)

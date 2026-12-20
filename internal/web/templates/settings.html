@@ -8,6 +8,12 @@
 <label class="check"><input type="checkbox" name="follow_new" value="1"{{if .Member.FollowNew}} checked{{end}}><span><b>Każda nowa sprawa w budynku</b><br><span class="muted">Obserwujesz ją od chwili założenia i dostajesz odpowiedzi zarządcy.</span></span></label>
 </section>
 <section class="card stack">
+<h2 style="font-size:18px">Nowe wiadomości od zarządcy</h2>
+<p class="muted">Samodzielna wiadomość zarządcy pojawi się jako sprawa wspólnoty. Możesz obserwować wszystkie kolejne wiadomości lub włączyć dzwonek przy wybranej sprawie.</p>
+<label class="check"><input type="checkbox" name="follow_manager" value="1"{{if .Member.FollowManager}} checked{{end}}><span>Obserwuj nowe wiadomości od zarządcy i powiadamiaj na stronie</span></label>
+<label class="check"><input type="checkbox" name="email_manager" value="1"{{if .Member.EmailManager}} checked{{end}}><span>Powiadamiaj także e-mailem o obserwowanych nowych wiadomościach od zarządcy</span></label>
+</section>
+<section class="card stack">
 <h2 style="font-size:18px">Wiadomości do zarządcy</h2>
 <p class="muted">Wiadomość do zarządcy może czekać na wysłanie, żeby sąsiedzi zdążyli ją poprzeć albo zgłosić sprzeciw.</p>
 <fieldset class="stack" style="border:0;padding:0;margin:0;gap:10px"><legend class="legend" style="margin-bottom:8px">Zaplanowana wiadomość (dowolna sprawa w budynku)</legend>

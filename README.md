@@ -36,9 +36,13 @@ mieszkaniec ──► Domofon ──SMTP (mikr.us Outsider)──► zarządca
 - **Kto może odpowiadać**: tylko adresy zarządcy danej wspólnoty i domeny z listy, z poprawnym podpisem
   DKIM domeny nadawcy (sprawdzanym w aplikacji). Reszta trafia do „Nieprzypisanych” w panelu admina
   albo jest pomijana. Cytowana historia i podpis są ucinane.
+- **Nowe wiadomości od zarządcy**: samodzielny e-mail z dokładnie skonfigurowanego adresu zarządcy,
+  z poprawnym podpisem DKIM i jednoznacznie przypisaną wspólnotą, tworzy sprawę widoczną dla mieszkańców.
+  Odpowiedzi w tym wątku są dopisywane do tej sprawy; administrator wspólnoty może odpisać zarządcy.
+  Niejednoznaczne wiadomości i odpowiedzi na nierozpoznane wątki wymagają ręcznej weryfikacji.
 - **Powiadomienia**: dzwoneczek przy każdej sprawie; autor, komentujący i popierający obserwują
   automatycznie; opcja „obserwuj każdą nową sprawę”. Na stronie (licznik i komunikat na żywo) i e-mailem
-  według ustawień; zaplanowane i wysłane wiadomości do zarządcy mają osobne przełączniki.
+  według ustawień; nowe wiadomości od zarządcy oraz zaplanowane i wysłane wiadomości do zarządcy mają osobne przełączniki.
 - **Poczta wychodząca** idzie przez kolejkę `outbox` w SQLite (ponowienia z odstępem, dzienny limit
   `MAIL_DAILY_LIMIT`), więc restart nie gubi wiadomości. Kolejka jest powiązana z wpisem: wiadomość do zarządcy
   ma stan `scheduled` → `queued` → (`retrying`) → `sent` | `failed` | `cancelled`, a `sent` znaczy „serwer SMTP

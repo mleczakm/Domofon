@@ -870,7 +870,7 @@ func TestTwoAdminsAssigningAtOnceMakeOneEntry(t *testing.T) {
 	second := e.makeAdmin("dom", "admin2@dom.example.com")
 	tw.newIssue(tw.jan, "Brama garażowa", "all", "now")
 	tw.newIssue(tw.jan, "Winda", "all", "now")
-	raw := "From: R <zarzadca@administrator24.pl>\r\nSubject: Brama\r\nMessage-ID: <u1@administrator24.pl>\r\n\r\nSerwis w środę."
+	raw := "From: R <zarzadca@administrator24.pl>\r\nSubject: [Dom #999] Brama\r\nMessage-ID: <u1@administrator24.pl>\r\n\r\nSerwis w środę."
 	if _, out := e.webhook("sprawy@domofon.mleczki.pl", raw); !strings.Contains(out, "unmatched") {
 		t.Fatal(out)
 	}

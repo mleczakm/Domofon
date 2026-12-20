@@ -101,19 +101,21 @@ func (s *Store) SetSuperadmin(ctx context.Context, userID int64, on bool) error 
 
 // Membership ties a user to a community with a flat number and role.
 type Membership struct {
-	ID           int64
-	TenantID     int64
-	UserID       int64
-	Unit         string
-	Role         string
-	Status       string
-	IsAdmin      bool
-	RejectReason string
-	FollowNew    bool
-	EmailReply   bool
-	EmailNew     bool
-	EmailComment bool
-	EmailStatus  bool
+	ID            int64
+	TenantID      int64
+	UserID        int64
+	Unit          string
+	Role          string
+	Status        string
+	IsAdmin       bool
+	RejectReason  string
+	FollowNew     bool
+	FollowManager bool
+	EmailManager  bool
+	EmailReply    bool
+	EmailNew      bool
+	EmailComment  bool
+	EmailStatus   bool
 	// messages to the manager: scheduled (support/object before sending) and sent
 	NotifyScheduled bool
 	EmailScheduled  bool
@@ -141,7 +143,7 @@ func RoleLabel(role string) string {
 	return role
 }
 
-const membershipCols = `id, tenant_id, user_id, unit, role, status, is_admin, reject_reason, follow_new, email_reply, email_new, email_comment, email_status, notify_scheduled, email_scheduled, notify_sent, email_sent, digest, digest_hour, created_at`
+const membershipCols = `id, tenant_id, user_id, unit, role, status, is_admin, reject_reason, follow_new, email_reply, email_new, email_comment, email_status, notify_scheduled, email_scheduled, notify_sent, email_sent, digest, digest_hour, created_at, follow_manager, email_manager`
 
 // memberScan collects the columns of membershipCols; call done after Scan.
 type memberScan struct {
@@ -155,7 +157,7 @@ func (x *memberScan) dest() []any {
 	m := x.m
 	return []any{&m.ID, &m.TenantID, &m.UserID, &m.Unit, &m.Role, &m.Status, &m.IsAdmin, &m.RejectReason,
 		&m.FollowNew, &m.EmailReply, &m.EmailNew, &m.EmailComment, &m.EmailStatus,
-		&m.NotifyScheduled, &m.EmailScheduled, &m.NotifySent, &m.EmailSent, &m.Digest, &m.DigestHour, &x.created}
+		&m.NotifyScheduled, &m.EmailScheduled, &m.NotifySent, &m.EmailSent, &m.Digest, &m.DigestHour, &x.created, &m.FollowManager, &m.EmailManager}
 }
 
 func (x *memberScan) done() { x.m.CreatedAt = ParseTime(x.created) }
@@ -266,9 +268,9 @@ func (s *Store) SetMemberAdmin(ctx context.Context, tenantID, userID int64, on b
 // UpdatePrefs stores notification preferences of a membership.
 func (s *Store) UpdatePrefs(ctx context.Context, m Membership) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE memberships SET follow_new = ?, email_reply = ?, email_new = ?, email_comment = ?, email_status = ?,
-		notify_scheduled = ?, email_scheduled = ?, notify_sent = ?, email_sent = ?, digest = ?, digest_hour = ? WHERE id = ? AND tenant_id = ?`,
+		notify_scheduled = ?, email_scheduled = ?, notify_sent = ?, email_sent = ?, digest = ?, digest_hour = ?, follow_manager = ?, email_manager = ? WHERE id = ? AND tenant_id = ?`,
 		m.FollowNew, m.EmailReply, m.EmailNew, m.EmailComment, m.EmailStatus,
-		m.NotifyScheduled, m.EmailScheduled, m.NotifySent, m.EmailSent, orDefault(m.Digest, "off"), clampHour(m.DigestHour), m.ID, m.TenantID)
+		m.NotifyScheduled, m.EmailScheduled, m.NotifySent, m.EmailSent, orDefault(m.Digest, "off"), clampHour(m.DigestHour), m.FollowManager, m.EmailManager, m.ID, m.TenantID)
 	return err
 }
 

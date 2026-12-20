@@ -285,6 +285,8 @@ func (e event) wants(m store.Membership) (inApp, email bool) {
 		return true, m.EmailReply
 	case "new_issue":
 		return true, m.EmailNew
+	case "manager_issue":
+		return true, (m.FollowManager && m.EmailManager) || (m.FollowNew && m.EmailNew)
 	case "comment":
 		return true, m.EmailComment
 	case "status":
@@ -311,6 +313,8 @@ func (e event) text() string {
 		return fmt.Sprintf("Zarządca odpowiedział w sprawie #%d %s", n, e.Issue.Title)
 	case "new_issue":
 		return fmt.Sprintf("Nowa sprawa #%d %s", n, e.Issue.Title)
+	case "manager_issue":
+		return fmt.Sprintf("Nowa wiadomość od zarządcy #%d %s", n, e.Issue.Title)
 	case "comment":
 		return fmt.Sprintf("%s skomentował(a) sprawę #%d %s", e.Entry.AuthorLabel, n, e.Issue.Title)
 	case "scheduled":
@@ -357,6 +361,8 @@ func (s *Server) recipients(ctx context.Context, e event) ([]store.Follower, err
 	switch e.Kind {
 	case "new_issue":
 		all, err = s.Store.NewIssueFollowers(ctx, e.Tenant.ID)
+	case "manager_issue":
+		all, err = s.Store.ManagerIssueFollowers(ctx, e.Tenant.ID)
 	case "scheduled":
 		all, err = s.Store.ApprovedMembers(ctx, e.Tenant.ID)
 	case "objection", "delivery_failed":
@@ -405,7 +411,7 @@ func (s *Server) notify(ctx context.Context, e event, skip map[int64]bool) map[i
 		if f.User.ID == e.ActorID {
 			continue
 		}
-		if e.Kind == "new_issue" {
+		if e.Kind == "new_issue" || e.Kind == "manager_issue" {
 			if err := s.Store.FollowIfUnset(ctx, e.Issue.ID, f.User.ID); err != nil {
 				s.Log.Error("notify: follow", "err", err)
 			}
@@ -511,6 +517,24 @@ func (s *Server) ProcessJobs(ctx context.Context) {
 
 func (s *Server) runJob(ctx context.Context, j store.Job) error {
 	switch j.Kind {
+	case store.JobManagerIssue:
+		tenantID, issueID, err := s.Store.EntryRef(ctx, j.RefID)
+		if err != nil {
+			return err
+		}
+		t, err := s.Store.TenantByID(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		issue, err := s.Store.IssueByID(ctx, tenantID, issueID)
+		if err != nil {
+			return err
+		}
+		entry, err := s.Store.EntryOf(ctx, tenantID, issueID, j.RefID)
+		if err != nil {
+			return err
+		}
+		s.notify(ctx, event{Kind: "manager_issue", Tenant: &t, Issue: issue, Entry: entry}, nil)
 	case store.JobReplyNotify:
 		tenantID, issueID, err := s.Store.EntryRef(ctx, j.RefID)
 		if err != nil {

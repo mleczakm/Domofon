@@ -15,6 +15,10 @@ with sqlite3.connect(sys.argv[1]) as db:
                    (tenant, start + i + 1, user, title, 'inne', 'all', 'waiting', stamp, stamp))
     db.execute('INSERT INTO issues (tenant_id, number, author_id, title, category, visibility, status, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                (tenant, start + 251, user, 'Jedna historyczna sprawa testowa', 'inne', 'all', 'waiting', '2020-02-01T12:00:00Z', '2020-02-01T12:00:00Z'))
+    system = db.execute("INSERT INTO users (email, first_name, last_name, password_hash, created_at) VALUES ('ui-manager@example.invalid', 'Zarządca', '', '!', '2024-01-01T00:00:00Z')").lastrowid
+    db.execute('INSERT INTO manager_issue_authors (tenant_id, user_id) VALUES (?, ?)', (tenant, system))
+    manager_issue = db.execute("INSERT INTO issues (tenant_id, number, author_id, title, category, visibility, status, created_at, last_activity_at, source) VALUES (?, ?, ?, ?, 'inne', 'all', 'answered', ?, ?, 'manager')", (tenant, start + 252, system, 'Wiadomość testowa od zarządcy', '2024-01-01T00:00:00Z', '2024-01-01T00:00:00Z')).lastrowid
+    db.execute("INSERT INTO entries (tenant_id, issue_id, kind, author_label, body, state, created_at) VALUES (?, ?, 'manager_reply', 'Zarządca', 'Treść informacji zarządcy dla mieszkańców.', 'done', '2024-01-01T00:00:00Z')", (tenant, manager_issue))
     db.executemany('INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                    [(tenant, issue_id, 'comment', user, 'Jan K.', f'Długi wpis testowy {i:03d}: ' + 'tekst' * 50, 'done', '2024-01-01T00:00:00Z') for i in range(120)])
     for state, delivery, failure, text in [

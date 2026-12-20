@@ -82,6 +82,15 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     const exportedData=await exported.json();
     assert.equal(exportedData.account.email,'jan@example.com');
     const janState=await initial.context().storageState(); await initial.close();
+    const managerPrefs=await browser.newPage({storageState:janState,javaScriptEnabled:false});
+    await managerPrefs.goto(url+'/slowackiego2/ustawienia');
+    await managerPrefs.getByLabel('Obserwuj nowe wiadomości od zarządcy i powiadamiaj na stronie').check();
+    await managerPrefs.getByLabel('Powiadamiaj także e-mailem o obserwowanych nowych wiadomościach od zarządcy').check();
+    await managerPrefs.getByRole('button',{name:'Zapisz',exact:true}).click();
+    assert.ok(await managerPrefs.getByLabel('Obserwuj nowe wiadomości od zarządcy i powiadamiaj na stronie').isChecked());
+    assert.ok(await managerPrefs.getByLabel('Powiadamiaj także e-mailem o obserwowanych nowych wiadomościach od zarządcy').isChecked());
+    await managerPrefs.close();
+
     for (const width of [320,390,768,1280]) {
       const page = await browser.newPage({viewport:{width,height:844}, colorScheme:width===768?'dark':'light', storageState:janState});
       await page.goto(url); await noOverflow(page);
@@ -503,6 +512,15 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     execFileSync('python3',[path.join(__dirname,'large-fixture.py'),env.DATABASE_PATH]);
     const large=await browser.newPage({viewport:{width:320,height:844},storageState:janState});
     await large.goto(url+'/slowackiego2/');
+    await large.locator('#q').fill('Wiadomość testowa od zarządcy');
+    await large.getByRole('button',{name:'Szukaj'}).click();
+    const managerCard=large.locator('.issue').filter({hasText:'Wiadomość testowa od zarządcy'});
+    assert.ok(await managerCard.getByText('Wiadomość od zarządcy',{exact:true}).isVisible());
+    await managerCard.locator('.title').click();
+    assert.ok(await large.getByText('Treść informacji zarządcy dla mieszkańców.').isVisible());
+    await large.getByRole('button',{name:'Obserwuj sprawę',exact:true}).click();
+    assert.ok(await large.getByRole('button',{name:'Obserwujesz',exact:true}).isVisible());
+    await large.goto(url+'/slowackiego2/');
     const visibleCount=await large.locator('.issue').count();
     assert.ok(visibleCount>0, 'duża lista jest widoczna');
     console.log(`Duża lista: ${visibleCount} kart przy ponad 250 sprawach`);
@@ -670,7 +688,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(data.level,0,'nie należy naliczać progów oczekiwania przed potwierdzeniem dostarczenia');
       } finally { await history.close(); }
     });
-    await t.test('U14: oczekiwanie zaczyna się od ostatniego potwierdzenia, nie ostatniego wpisu', {todo:'B14: kolejność ID nie musi odpowiadać kolejności wysyłki'}, async () => {
+    await t.test('U14: oczekiwanie zaczyna się od ostatniego potwierdzenia, nie ostatniego wpisu', async () => {
       const page=await browser.newPage({storageState:adminState});
       try {
         const expected=execFileSync('python3',[path.join(__dirname,'waiting-order-fixture.py'),env.DATABASE_PATH,String(oldestNumber)],{encoding:'utf8'}).trim();
@@ -816,7 +834,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.ok(await nojs.getByRole('link',{name:'Pobierz moje dane (JSON)'}).isVisible());
       } finally { await nojs.close(); }
     });
-    await t.test('U23: anonimizacja nie zmienia wpisu imiennika z polskimi znakami', {todo:'B23: porównanie nazw nie uwzględnia wielkości polskich liter'}, async () => {
+    await t.test('U23: anonimizacja nie zmienia wpisu imiennika z polskimi znakami', async () => {
       const page=await browser.newPage({storageState:piotrState});
       try {
         const fixture=path.join(__dirname,'privacy-collision-fixture.py');

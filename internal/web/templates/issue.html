@@ -22,7 +22,7 @@
 <div class="field" data-delay style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{$delay := $d.Delay}}{{with $d.Draft}}{{$delay = .Delay}}{{end}}{{range delays}}<option value="{{.Key}}"{{if eq .Key $delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">{{if eq $i.Visibility "private"}}Prywatną wiadomość możesz wysłać wcześniej albo wycofać.{{else}}Z opóźnieniem sąsiedzi dostaną powiadomienie i zdążą wiadomość poprzeć albo zgłosić sprzeciw.{{end}}</span></div>
 {{else}}
 <input type="hidden" name="kind" value="comment">
-<p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.</p>
+<p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. {{if eq $i.Source "manager"}}Odpowiedź do zarządcy może wysłać administrator wspólnoty.{{else}}Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.{{end}}</p>
 {{end}}
 <label class="sr-only" for="body">Treść wpisu</label>
 <textarea id="body" name="body" rows="4" minlength="2" maxlength="10000" required aria-describedby="entry-body-hint{{with $d.Draft}}{{if .Error}} entry-body-error{{end}}{{end}}"{{with $d.Draft}}{{if .Error}} aria-invalid="true"{{end}}{{end}}>{{with $d.Draft}}{{.Body}}{{end}}</textarea>{{with $d.Draft}}{{if .Error}}<span class="error" id="entry-body-error">{{.Error}}</span>{{end}}{{end}}
@@ -37,6 +37,7 @@
 <aside>
 <section class="card stack">
 <form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/obserwuj">{{template "csrf" .CSRF}}<button class="btn toggle follow" data-follow-button type="submit" aria-pressed="{{$i.Following}}">{{template "bellicon"}}{{if $i.Following}}Obserwujesz{{else}}Obserwuj sprawę{{end}}</button></form>
+{{if eq $i.Source "manager"}}<p class="hint">Chcesz obserwować wszystkie nowe wiadomości od zarządcy? Włącz je w <a href="/{{$slug}}/ustawienia">ustawieniach powiadomień</a>.</p>{{end}}
 {{if and (not $d.IsAuthor) (eq $i.Visibility "all")}}<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/popieram">{{template "csrf" .CSRF}}<button class="btn toggle support" data-support-button type="submit" aria-pressed="{{$i.Supporting}}">Mnie też dotyczy · {{plural $i.Supporters "lokal" "lokale" "lokali"}}</button></form>{{end}}
 {{if eq $i.Visibility "all"}}<p class="muted">Obserwuje {{plural $d.Followers "osoba" "osoby" "osób"}}. Obserwowanie steruje powiadomieniami. „Mnie też dotyczy” określa zasięg sprawy, a poparcie dotyczy konkretnej wiadomości.</p>{{else}}<p class="muted">Obserwowanie steruje powiadomieniami. Prywatną sprawę w aplikacji widzi autor; zarządca dostaje wiadomość e-mailem.</p>{{end}}
 </section>
@@ -85,7 +86,7 @@
 {{else if eq .State "failed"}}<span class="tag">{{if .NeedsVerification}}Do sprawdzenia: wynik wysyłki niepewny{{else}}Wysyłka nie powiodła się{{end}}</span>
 {{else if eq .State "sent"}}<span class="tag out">{{if eq .Delivery "smtp"}}Przyjęta przez serwer pocztowy{{else if eq .Delivery "simulated"}}Symulacja: nic nie wysłano{{else if eq .Delivery "manual"}}Dostarczenie potwierdzone ręcznie{{else}}Brak danych o wysyłce{{end}}{{if and (ne .Delivery "unknown") (not .SentAt.IsZero)}} · {{human .SentAt}}{{end}}</span>
 {{else}}<span class="tag">Brak potwierdzenia wysyłki</span>{{end}}
-{{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">{{if eq $.Data.Issue.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</span>{{end}}
+{{else if eq .Kind "manager_reply"}}<span class="tag in">{{if eq $.Data.Issue.Source "manager"}}Wiadomość od zarządcy{{else}}Odpowiedź e-mailem{{end}}</span>{{else}}<span class="tag">{{if eq $.Data.Issue.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</span>{{end}}
 <span class="when">{{human .CreatedAt}}</span></div>
 <div class="body">{{paragraphs .Body}}</div>
 {{if .Attachments}}<ul class="attachment-list">{{range .Attachments}}<li>{{if eq .State "skipped"}}Pominięty załącznik: {{.Name}} — {{.SkipReason}}{{else}}<a href="/{{$slug}}/zalaczniki/{{.ID}}?pobierz=1">{{.Name}}</a>{{if .Image}}<br><img class="attachment-thumb" loading="lazy" src="/{{$slug}}/zalaczniki/{{.ID}}" alt="Podgląd: {{.Name}}">{{end}}{{end}}</li>{{end}}</ul>{{end}}

@@ -81,7 +81,7 @@ type Waiting struct {
 // "waiting" (reopening starts a new period). It is NULL while no delivery is confirmed: silence is not
 // counted from a message that may never have left the server.
 const waitingSince = `(SELECT CASE WHEN c.at IS NULL THEN NULL ELSE MAX(c.at, COALESCE((SELECT MAX(x.created_at) FROM issue_transitions x WHERE x.issue_id = i.id AND x.to_status = 'waiting'), c.at)) END
-	FROM (SELECT (SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' AND e.delivery NOT IN ('simulated', 'unknown') ORDER BY e.id DESC LIMIT 1) AS at) c)`
+	FROM (SELECT (SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' AND e.delivery IN ('smtp', 'manual') AND e.sent_at IS NOT NULL ORDER BY e.sent_at DESC, e.id DESC LIMIT 1) AS at) c)`
 
 // WaitingIssues lists the issues of a community that wait for the manager, with their working days of silence.
 func (s *Store) WaitingIssues(ctx context.Context, tenantID int64, now time.Time) ([]Waiting, error) {

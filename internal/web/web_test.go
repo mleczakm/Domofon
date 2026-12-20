@@ -336,11 +336,11 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("non-author wrote to manager: %d", code)
 	}
 
-	// an unknown sender is ignored, a manager mail without thread lands in "unmatched"
+	// an unknown sender is ignored; a reference to a nonexistent issue requires review
 	if _, body := e.webhook("sprawy@domofon.mleczki.pl", "From: spam@example.com\r\nSubject: hi\r\nMessage-ID: <s1@example.com>\r\n\r\nbuy"); !strings.Contains(body, `"ignored"`) {
 		t.Fatalf("spam: %s", body)
 	}
-	if _, body := e.webhook("sprawy@domofon.mleczki.pl", "From: r.gibala@administrator24.pl\r\nSubject: Brama\r\nMessage-ID: <s2@administrator24.pl>\r\n\r\nSerwis w środę."); !strings.Contains(body, `"unmatched"`) {
+	if _, body := e.webhook("sprawy@domofon.mleczki.pl", "From: r.gibala@administrator24.pl\r\nSubject: [Słowackiego 2 #999] Brama\r\nMessage-ID: <s2@administrator24.pl>\r\n\r\nSerwis w środę."); !strings.Contains(body, `"unmatched"`) {
 		t.Fatalf("unmatched: %s", body)
 	}
 	if _, body := admin.get("/slowackiego2/admin"); !strings.Contains(body, "Serwis w środę.") {

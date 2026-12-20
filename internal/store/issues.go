@@ -48,6 +48,7 @@ type Issue struct {
 	Title          string
 	Category       string
 	Visibility     string
+	Source         string // resident or manager
 	Status         string
 	CreatedAt      time.Time
 	LastActivityAt time.Time
@@ -83,7 +84,12 @@ type Issue struct {
 func (i Issue) Closed() bool { return i.Status == "closed" }
 
 // StatusLabel is the Polish label of the status.
-func (i Issue) StatusLabel() string { return StatusLabelFor(i.Status) }
+func (i Issue) StatusLabel() string {
+	if i.Source == "manager" && i.Status == "answered" {
+		return "Wiadomość od zarządcy"
+	}
+	return StatusLabelFor(i.Status)
+}
 
 // Entry is one item on an issue's timeline.
 type Entry struct {
@@ -336,7 +342,7 @@ const issueSelect = `SELECT i.id, i.tenant_id, i.number, i.author_id, i.title, i
 	COALESCE((SELECT MIN(e.send_at) FROM entries e WHERE e.issue_id = i.id AND e.state = 'scheduled'), ''),
 	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state IN ('scheduled', 'queued', 'retrying')),
 	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'failed'),
-	i.declared_on, i.resolution_note, COALESCE(i.resolved_at, ''), i.reopened_count, i.location
+	i.declared_on, i.resolution_note, COALESCE(i.resolved_at, ''), i.reopened_count, i.location, i.source
 	FROM issues i JOIN users u ON u.id = i.author_id
 	LEFT JOIN memberships m ON m.user_id = i.author_id AND m.tenant_id = i.tenant_id`
 
@@ -346,7 +352,7 @@ func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	err := row.Scan(&i.ID, &i.TenantID, &i.Number, &i.AuthorID, &i.Title, &i.Category, &i.Visibility, &i.Status, &created, &last,
 		&i.Author.ID, &i.Author.Email, &i.Author.FirstName, &i.Author.LastName, &i.AuthorUnit, &i.AuthorRole,
 		&i.Supporters, &i.Entries, &i.Following, &i.Supporting, &i.LastReply, &waiting, &next, &i.Pending, &i.Failed,
-		&declared, &i.ResolutionNote, &resolved, &i.ReopenedCount, &i.Location)
+		&declared, &i.ResolutionNote, &resolved, &i.ReopenedCount, &i.Location, &i.Source)
 	if declared != "" {
 		i.DeclaredOn, _ = time.Parse(DateLayout, declared)
 	}
@@ -788,6 +794,12 @@ func (s *Store) Followers(ctx context.Context, tenantID, issueID int64) ([]Follo
 func (s *Store) NewIssueFollowers(ctx context.Context, tenantID int64) ([]Follower, error) {
 	return s.followers(ctx, `SELECT `+prefixed("u.", userCols)+`, `+prefixed("m.", membershipCols)+`
 		FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.status = 'approved' AND m.follow_new = 1`, tenantID)
+}
+
+// ManagerIssueFollowers receives new manager messages, including members following all new issues.
+func (s *Store) ManagerIssueFollowers(ctx context.Context, tenantID int64) ([]Follower, error) {
+	return s.followers(ctx, `SELECT `+prefixed("u.", userCols)+`, `+prefixed("m.", membershipCols)+`
+		FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.status = 'approved' AND (m.follow_new = 1 OR m.follow_manager = 1)`, tenantID)
 }
 
 // ApprovedMembers lists members of a community to tell about scheduled messages (every approved member; preferences are checked by the caller).

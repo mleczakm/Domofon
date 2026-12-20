@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // RestoreReport is the result of checking a backup copy.
@@ -286,8 +288,28 @@ func (s *Store) scrubName(ctx context.Context, tx *sql.Tx, userID int64, full, s
 	if err != nil {
 		return err
 	}
-	var same int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id != ? AND lower(first_name) = lower(?) AND lower(last_name) = lower(?)`, userID, u.FirstName, u.LastName).Scan(&same); err != nil {
+	// SQLite's built-in lower() only case-folds ASCII. Compare normalized Unicode names in Go so
+	// namesakes with Polish letters or different Unicode compositions do not lose unrelated text.
+	same := 0
+	rows, err := tx.QueryContext(ctx, `SELECT first_name, last_name FROM users WHERE id != ?`, userID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var first, last string
+		if err := rows.Scan(&first, &last); err != nil {
+			rows.Close()
+			return err
+		}
+		if strings.EqualFold(norm.NFC.String(first), norm.NFC.String(u.FirstName)) && strings.EqualFold(norm.NFC.String(last), norm.NFC.String(u.LastName)) {
+			same++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
 		return err
 	}
 	fullRe := nameRegexp(full)
