@@ -259,3 +259,6 @@ input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
 [data-draft-other] { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
 
 [data-digest-output] { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+[data-push-panel][hidden], [data-install-offer][hidden] { display: none; }
+.install-offer { position: fixed; bottom: 12px; left: 12px; z-index: 20; }
