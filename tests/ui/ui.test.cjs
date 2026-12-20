@@ -20,7 +20,7 @@ async function login(page, email) {
 }
 async function noOverflow(page) {
   const size = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-  assert.ok(size[0] <= size[1], `overflow: ${size}`);
+  if (size[0] > size[1]) { const offenders=await page.evaluate(()=>Array.from(document.querySelectorAll('body *')).filter(e=>e.getBoundingClientRect().right>document.documentElement.clientWidth+1).slice(0,8).map(e=>[e.tagName,e.className,e.getBoundingClientRect().right])); assert.fail(`overflow: ${size}; ${JSON.stringify(offenders)}`); }
 }
 test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 120000}, async (t) => {
   await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(18472, '127.0.0.1', () => probe.close(resolve)); });
@@ -105,6 +105,13 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.equal(await admin.getByRole('button',{name:'Dodaj komentarz'}).count(),1);
     assert.equal(await admin.locator('[data-delay]').isHidden(),true);
     const adminState=await admin.context().storageState(); await admin.close();
+    const digest=await browser.newPage({storageState:adminState});
+    await digest.goto(url+'/slowackiego2/ustawienia');
+    await digest.locator('#digest').selectOption('daily'); await digest.locator('#digest-hour').selectOption('13');
+    await digest.getByRole('button',{name:'Zapisz',exact:true}).click();
+    assert.equal(await digest.locator('#digest').inputValue(),'daily'); assert.equal(await digest.locator('#digest-hour').inputValue(),'13');
+    await digest.getByText('Podgląd skrótu').click();
+    await digest.locator('[data-digest-output]').getByText('Skrót dnia',{exact:false}).waitFor(); await digest.close();
     const draftA=await browser.newPage({storageState:adminState});
     const draftB=await browser.newPage({storageState:adminState});
     const loadedA=draftA.waitForResponse(r=>r.url().endsWith('/szkice/nowa-sprawa') && r.request().method()==='GET');

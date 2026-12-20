@@ -58,6 +58,19 @@
         .finally(function () { button.disabled = false; });
     });
   });
+  document.querySelectorAll("[data-digest-preview]").forEach(function (details) {
+    var output = details.querySelector("[data-digest-output]");
+    details.addEventListener("toggle", function () {
+      if (!details.open) return;
+      output.textContent = "Ładowanie podglądu…";
+      fetch(details.dataset.digestPreview, {credentials:"same-origin"}).then(function (response) {
+        if (!response.ok || response.redirected) throw new Error("preview"); return response.json();
+      }).then(function (data) {
+        if (!data.preview) throw new Error("preview");
+        output.textContent = (data.sample ? "Przykładowe dane — nie jest to gotowa wiadomość.\n\n" : "") + data.preview.subject + "\n\n" + data.preview.body;
+      }).catch(function () { output.textContent = "Nie udało się pobrać podglądu. Spróbuj ponownie."; });
+    });
+  });
   var similar = document.querySelector("[data-similar-issues]");
   if (similar && window.fetch) {
     var issueForm = similar.closest("form"), title = issueForm.querySelector('[name="title"]');

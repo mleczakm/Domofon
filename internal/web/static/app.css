@@ -257,3 +257,5 @@ input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
 
 [data-draft-panel][hidden], [data-draft-conflict][hidden] { display: none; }
 [data-draft-other] { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
+
+[data-digest-output] { white-space: pre-wrap; overflow-wrap: anywhere; }
