@@ -9,9 +9,9 @@
 <div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:30%">Osoba</th><th scope="col" style="width:12%">Lokal</th><th scope="col" style="width:18%">Rola</th><th scope="col" style="width:14%">Zgłoszenie</th><th scope="col" style="width:26%">Decyzja</th></tr></thead><tbody>
 {{range .Data.Pending}}<tr>
 <th scope="row"><b>{{.User.FullName}}</b><br><span class="muted">{{.User.Email}}</span></th>
-<td>{{.Unit}}{{if not .UnitKnown}}<br><span class="error">nie ma na liście</span>{{end}}</td>
-<td>{{roleLabel .Role}}</td><td>{{human .CreatedAt}}</td>
-<td><form method="post" action="/{{$slug}}/admin/czlonkowie/{{.ID}}" class="stack" style="gap:8px">{{template "csrf" $csrf}}
+<td data-label="Lokal">{{.Unit}}{{if not .UnitKnown}}<br><span class="error">nie ma na liście</span>{{end}}</td>
+<td data-label="Rola">{{roleLabel .Role}}</td><td data-label="Zgłoszenie">{{human .CreatedAt}}</td>
+<td data-label="Decyzja"><form method="post" action="/{{$slug}}/admin/czlonkowie/{{.ID}}" class="stack" style="gap:8px">{{template "csrf" $csrf}}
 <div class="row"><button class="btn primary" name="decision" value="approve" type="submit">Akceptuj</button><button class="btn" name="decision" value="reject" type="submit">Odrzuć</button></div>
 <label class="sr-only" for="reason-{{.ID}}">Powód odrzucenia</label><input id="reason-{{.ID}}" name="reason" placeholder="Powód odrzucenia (opcjonalnie)">
 </form></td></tr>{{end}}
@@ -29,9 +29,9 @@
 <div>{{paragraphs (excerpt .Body 1200)}}</div>
 <form method="post" action="/{{$slug}}/admin/poczta/{{.ID}}" class="row">{{template "csrf" $csrf}}
 <label for="issue-{{.ID}}">Przypnij do sprawy</label>
-<select id="issue-{{.ID}}" name="issue" style="width:auto;min-width:260px">{{range $d.Open}}<option value="{{.Number}}">#{{.Number}} {{excerpt .Title 60}}</option>{{end}}</select>
+<select id="issue-{{.ID}}" name="issue" required style="width:auto;min-width:0;max-width:100%"><option value="">Wybierz sprawę</option>{{range $d.Open}}<option value="{{.Number}}">#{{.Number}} {{excerpt .Title 60}}</option>{{end}}</select>
 <button class="btn primary" type="submit" name="action" value="attach">Przypnij i powiadom</button>
-<button class="btn" type="submit" name="action" value="ignore">Pomiń</button>
+<button class="btn" type="submit" name="action" value="ignore" formnovalidate>Pomiń</button>
 </form>
 </article>
 {{else}}<p class="card muted">Wszystkie odpowiedzi zarządcy trafiły do spraw.</p>{{end}}
@@ -41,8 +41,8 @@
 <h2>Mieszkańcy · {{len .Data.Approved}}</h2>
 {{if .Data.Approved}}
 <div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:34%">Osoba</th><th scope="col" style="width:14%">Lokal</th><th scope="col" style="width:26%">Rola</th><th scope="col" style="width:26%">Dostęp</th></tr></thead><tbody>
-{{range .Data.Approved}}<tr><th scope="row">{{.User.FullName}}{{if .IsAdmin}} <span class="pill brand">admin</span>{{end}}<br><span class="muted">{{.User.Email}}</span></th><td>{{.Unit}}</td><td>{{roleLabel .Role}}</td>
-<td><form method="post" action="/{{$slug}}/admin/czlonkowie/{{.ID}}" class="row" style="gap:8px">{{template "csrf" $csrf}}
+{{range .Data.Approved}}<tr><th scope="row">{{.User.FullName}}{{if .IsAdmin}} <span class="pill brand">admin</span>{{end}}<br><span class="muted">{{.User.Email}}</span></th><td data-label="Lokal">{{.Unit}}</td><td data-label="Rola">{{roleLabel .Role}}</td>
+<td data-label="Dostęp"><form method="post" action="/{{$slug}}/admin/czlonkowie/{{.ID}}" class="row" style="gap:8px">{{template "csrf" $csrf}}
 {{if .IsAdmin}}<button class="btn" name="decision" value="revoke_admin" type="submit">Odbierz admina</button>
 {{else}}<button class="btn" name="decision" value="make_admin" type="submit">Nadaj admina</button><button class="btn danger" name="decision" value="block" type="submit">Zablokuj</button>{{end}}
 </form></td></tr>{{end}}

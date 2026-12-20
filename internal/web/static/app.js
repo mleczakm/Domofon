@@ -2,6 +2,47 @@
 (function () {
   "use strict";
   var root = document.documentElement;
+  document.querySelectorAll("details.account-menu").forEach(function (menu) {
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); } });
+    document.addEventListener("click", function (e) { if (!menu.contains(e.target)) menu.open = false; });
+  });
+  var kinds = document.querySelectorAll('input[name="kind"][type="radio"]');
+  function updateKind() {
+    var selected = document.querySelector('input[name="kind"]:checked');
+    var delay = document.querySelector("[data-delay]");
+    var hint = document.querySelector("[data-kind-hint]");
+    var button = document.querySelector("[data-entry-submit]");
+    if (!selected || !delay || !hint || !button) return;
+    var comment = selected.value === "comment";
+    delay.hidden = comment;
+    hint.textContent = comment ? "Komentarz widzą osoby mające dostęp do sprawy. Nie jest wysyłany do zarządcy." : "Wiadomość zostanie wysłana do zarządcy e-mailem i będzie widoczna osobom mającym dostęp do sprawy.";
+    button.textContent = comment ? "Dodaj komentarz" : (delay.querySelector("select").selectedIndex ? "Zaplanuj" : "Wyślij do zarządcy");
+  }
+  kinds.forEach(function (kind) { kind.addEventListener("change", updateKind); });
+  var delaySelect = document.querySelector("[data-delay] select");
+  if (delaySelect) delaySelect.addEventListener("change", updateKind);
+  updateKind();
+  var issueList = document.querySelector(".list-heading");
+  var listReturn = document.querySelector("[data-list-return]");
+  try {
+    if (issueList) {
+      var scrollKey = "domofon-list-scroll:" + location.pathname + location.search;
+      var y = sessionStorage.getItem(scrollKey);
+      if (y !== null) { sessionStorage.removeItem(scrollKey); window.scrollTo(0, Number(y)); }
+      document.querySelectorAll(".issue a.title, .issue form").forEach(function (el) {
+        el.addEventListener(el.tagName === "FORM" ? "submit" : "click", function () {
+          sessionStorage.setItem("domofon-list-url", location.pathname + location.search);
+          sessionStorage.setItem(scrollKey, String(window.scrollY));
+          var back = el.querySelector('input[name="dalej"]');
+          if (back) back.value = location.pathname + location.search;
+        });
+      });
+    }
+    if (listReturn) {
+      var saved = sessionStorage.getItem("domofon-list-url");
+      if (saved && saved.split("?")[0] === listReturn.getAttribute("href")) listReturn.href = saved;
+    }
+  } catch (_) { /* Storage can be disabled. Normal links and forms still work. */ }
   var stream = root.getAttribute("data-events");
   if (!stream || !window.EventSource) return;
 
@@ -37,22 +78,6 @@
     if (btn) btn.setAttribute("aria-label", "Powiadomienia: " + n + " nowe");
   }
 
-  function refreshTimeline() {
-    var box = document.getElementById("timeline");
-    if (!box) return;
-    fetch(location.pathname + "?fragment=timeline", { credentials: "same-origin" })
-      .then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (html) {
-        if (html === null) return;
-        var known = {};
-        box.querySelectorAll("[data-entry]").forEach(function (e) { known[e.getAttribute("data-entry")] = true; });
-        box.innerHTML = html;
-        box.querySelectorAll("[data-entry]").forEach(function (e) {
-          if (!known[e.getAttribute("data-entry")]) e.classList.add("fresh");
-        });
-      });
-  }
-
   var es = new EventSource(stream);
   es.onopen = function () { if (live) live.classList.add("on"); };
   es.onerror = function () { if (live) live.classList.remove("on"); };
@@ -64,7 +89,7 @@
   es.addEventListener("issue", function (ev) {
     var d = JSON.parse(ev.data);
     if (issueNumber && String(d.number) === issueNumber) {
-      refreshTimeline();
+      toast("W sprawie są nowe zmiany. Odśwież stronę, aby je zobaczyć.");
     } else if (newbar) {
       newbar.hidden = false;
     }

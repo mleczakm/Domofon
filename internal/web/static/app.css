@@ -202,3 +202,48 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; background:
 .entry.cancelled .body { text-decoration: line-through; }
 .reactions { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
 .objections { margin: 0; padding-left: 20px; font-size: 14px; color: var(--ink-2); }
+
+/* Compact navigation and responsive controls */
+.account-menu { position: relative; }
+.account-menu summary { cursor: pointer; list-style: none; }
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-dropdown, .filter-menu { position: absolute; z-index: 20; right: 0; min-width: 220px; padding: 10px; display: grid; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.account-dropdown a, .account-dropdown button { display: block; padding: 8px; text-align: left; }
+.list-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+.search { margin: 0; max-width: 560px; }
+.filters { position: relative; }
+.filters summary { cursor: pointer; list-style: none; }
+.filters summary::-webkit-details-marker { display: none; }
+.filter-menu { left: 0; right: auto; }
+input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
+.grid2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+@media (max-width: 640px) {
+  .top .wrap { flex-wrap: nowrap; gap: 8px; }
+  .brand { min-width: 0; font-size: 17px; gap: 6px; }
+  .brand small { font-size: 12px; overflow-wrap: anywhere; }
+  .tenant-nav { display: none; }
+  .top .end { gap: 8px; }
+  .live { display: none !important; }
+  main { padding-top: 16px; }
+  .wrap { padding-left: 16px; padding-right: 16px; }
+  .list-heading h1 { font-size: 24px; }
+  .list-heading .btn { padding: 0 12px; }
+  .issue { flex-direction: row; gap: 10px; padding: 14px; }
+  .issue .title { font-size: 17px; }
+  .issue .side { flex-direction: column; }
+  .issue-page aside { order: -1; flex-basis: 100%; }
+  .issue-page { gap: 16px; }
+  .admin .tablebox { overflow: visible; }
+  .admin table.t, .admin .t tbody, .admin .t tr, .admin .t th, .admin .t td { display: block; width: 100%; }
+  .admin .t { background: none; border: 0; overflow: visible; }
+  .admin .t thead { display: none; }
+  .admin .t tr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .admin .t th, .admin .t td { padding: 4px 0; border: 0; overflow-wrap: anywhere; }
+  .admin .t td[data-label]::before { content: attr(data-label) ": "; color: var(--faint); }
+  .admin .t td[data-label="Decyzja"]::before, .admin .t td[data-label="Dostęp"]::before { display: block; }
+  .hero .wrap { padding-top: 36px; }
+  .hero .copy, .hero .demo, .contact .copy, .contact form { min-width: 0; }
+  .top .nav:not(.tenant-nav) { gap: 10px; }
+}
+
+[data-delay][hidden] { display: none; }

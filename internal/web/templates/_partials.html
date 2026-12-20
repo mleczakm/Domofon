@@ -1,15 +1,15 @@
 {{define "issuecard"}}
 <article class="card issue">
 <div class="main">
-<div class="row"><span class="pill {{.Issue.Status}}">{{.Issue.StatusLabel}}{{if eq .Issue.Status "waiting"}} · {{with days .Issue.WaitingSince}}{{plural . "dzień" "dni" "dni"}}{{else}}od dziś{{end}}{{end}}</span><span class="pill">{{category .Issue.Category}}</span>{{if not .Issue.NextSendAt.IsZero}}<span class="pill plan">Wiadomość wyjdzie {{sendTime .Issue.NextSendAt}}</span>{{end}}{{if eq .Issue.Visibility "private"}}<span class="pill">Tylko autor i zarządca</span>{{end}}</div>
 <a class="title" href="/{{.Slug}}/sprawy/{{.Issue.Number}}">#{{.Issue.Number}} {{.Issue.Title}}</a>
+<div class="row"><span class="pill {{.Issue.Status}}">{{.Issue.StatusLabel}}{{if eq .Issue.Status "waiting"}} · {{with days .Issue.WaitingSince}}{{plural . "dzień" "dni" "dni"}}{{else}}od dziś{{end}}{{end}}</span><span class="pill">{{category .Issue.Category}}</span>{{if not .Issue.NextSendAt.IsZero}}<span class="pill plan">Wiadomość wyjdzie {{sendTime .Issue.NextSendAt}}</span>{{end}}{{if eq .Issue.Visibility "private"}}<span class="pill">Autor, administratorzy i zarządca</span>{{end}}</div>
 {{if .Issue.LastReply}}<p class="reply"><b>Zarządca:</b> {{excerpt .Issue.LastReply 180}}</p>{{end}}
 <p class="meta">{{.Issue.Author.ShortName}}{{if .Issue.AuthorUnit}} · lok. {{.Issue.AuthorUnit}}{{end}}{{if .Issue.AuthorRole}} · {{roleLabel .Issue.AuthorRole}}{{end}} · założona {{human .Issue.CreatedAt}}</p>
+<span class="meta">{{plural .Issue.Supporters "lokal" "lokale" "lokali"}} dotyczy · {{plural .Issue.Entries "wpis" "wpisy" "wpisów"}}</span>
 </div>
 <div class="side">
 <form method="post" action="/{{.Slug}}/sprawy/{{.Issue.Number}}/obserwuj">{{template "csrf" .CSRF}}<input type="hidden" name="dalej" value="{{.Back}}">
 <button class="bell" type="submit" aria-pressed="{{.Issue.Following}}" aria-label="{{if .Issue.Following}}Obserwujesz sprawę #{{.Issue.Number}}, wyłącz obserwowanie{{else}}Obserwuj sprawę #{{.Issue.Number}}{{end}}">{{template "bellicon"}}</button></form>
-<span class="meta">{{plural .Issue.Supporters "lokal" "lokale" "lokali"}} · {{plural .Issue.Entries "wpis" "wpisy" "wpisów"}}</span>
 </div>
 </article>
 {{end}}

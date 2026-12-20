@@ -1,50 +1,51 @@
 {{define "content"}}
 {{$d := .Data}}{{$i := .Data.Issue}}{{$slug := .Tenant.Slug}}
 <div class="stack" style="gap:10px">
-<a href="/{{$slug}}/">← Wszystkie sprawy</a>
-<div class="row"><span class="pill {{$i.Status}}">{{$i.StatusLabel}}</span><span class="pill">{{category $i.Category}}</span>{{if eq $i.Visibility "private"}}<span class="pill">Tylko autor i zarządca</span>{{end}}</div>
+<a data-list-return href="/{{$slug}}/">← Wszystkie sprawy</a>
+<div class="row"><span class="pill {{$i.Status}}">{{$i.StatusLabel}}</span><span class="pill">{{category $i.Category}}</span>{{if eq $i.Visibility "private"}}<span class="pill">Autor, administratorzy i zarządca</span>{{end}}</div>
 <h1>#{{$i.Number}} {{$i.Title}}</h1>
 </div>
 <div class="issue-page">
 <div class="timeline">
 <div id="timeline" class="stack">{{template "timeline" .}}</div>
-<section class="card stack" aria-label="Dodaj wpis">
+{{if ne $i.Status "closed"}}<section class="card stack" aria-label="Dodaj wpis">
 <form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack">{{template "csrf" .CSRF}}
 {{if $d.CanWrite}}
 <div class="kinds" role="radiogroup" aria-label="Rodzaj wpisu">
 <label><input type="radio" name="kind" value="to_manager" checked>Wiadomość do zarządcy</label>
 <label><input type="radio" name="kind" value="comment">Komentarz dla sąsiadów</label>
 </div>
-<p class="hint">Wiadomość do zarządcy pójdzie e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>
-<div class="field" style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{range delays}}<option value="{{.Key}}"{{if eq .Key $d.Delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Z opóźnieniem sąsiedzi dostaną powiadomienie i zdążą wiadomość poprzeć albo zgłosić sprzeciw.</span></div>
+<p class="hint" data-kind-hint>Wiadomość do zarządcy pójdzie e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>
+<div class="field" data-delay style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{range delays}}<option value="{{.Key}}"{{if eq .Key $d.Delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Z opóźnieniem sąsiedzi dostaną powiadomienie i zdążą wiadomość poprzeć albo zgłosić sprzeciw.</span></div>
 {{else}}
 <input type="hidden" name="kind" value="comment">
 <p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.</p>
 {{end}}
 <label class="sr-only" for="body">Treść wpisu</label>
 <textarea id="body" name="body" rows="4" required></textarea>
-<div class="row"><button class="btn primary" type="submit" style="margin-left:auto">Wyślij</button></div>
+<div class="row"><button class="btn primary" data-entry-submit type="submit" style="margin-left:auto">Wyślij</button></div>
 </form>
-</section>
+</section>{{end}}
 </div>
 <aside>
 <section class="card stack">
 <form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/obserwuj">{{template "csrf" .CSRF}}<button class="btn toggle follow" type="submit" aria-pressed="{{$i.Following}}">{{template "bellicon"}}{{if $i.Following}}Obserwujesz{{else}}Obserwuj sprawę{{end}}</button></form>
-{{if not $d.IsAuthor}}<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/popieram">{{template "csrf" .CSRF}}<button class="btn toggle support" type="submit" aria-pressed="{{$i.Supporting}}">Mnie też dotyczy · {{plural $i.Supporters "lokal" "lokale" "lokali"}}</button></form>{{end}}
-<p class="muted">Obserwuje {{plural $d.Followers "osoba" "osoby" "osób"}}. Liczba lokali trafia do kolejnych wiadomości do zarządcy.</p>
+{{if and (not $d.IsAuthor) (eq $i.Visibility "all")}}<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/popieram">{{template "csrf" .CSRF}}<button class="btn toggle support" type="submit" aria-pressed="{{$i.Supporting}}">Mnie też dotyczy · {{plural $i.Supporters "lokal" "lokale" "lokali"}}</button></form>{{end}}
+{{if eq $i.Visibility "all"}}<p class="muted">Obserwuje {{plural $d.Followers "osoba" "osoby" "osób"}}. Liczba lokali trafia do kolejnych wiadomości do zarządcy.</p>{{else}}<p class="muted">Obserwowanie steruje powiadomieniami. Dostęp do prywatnej sprawy mają także administratorzy.</p>{{end}}
 </section>
 <section class="card stack">
 <h2 style="font-size:17px">Szczegóły</h2>
 <dl class="dl">
 <dt>Autor</dt><dd>{{$i.Author.ShortName}}{{if $i.AuthorUnit}} · lok. {{$i.AuthorUnit}}{{end}}</dd>
 <dt>Założona</dt><dd>{{human $i.CreatedAt}}</dd>
-<dt>Widoczność</dt><dd>{{if eq $i.Visibility "all"}}Wszyscy mieszkańcy{{else}}Autor i zarządca{{end}}</dd>
+<dt>Widoczność</dt><dd>{{if eq $i.Visibility "all"}}Wszyscy mieszkańcy{{else}}Autor, administratorzy i zarządca{{end}}</dd>
 </dl>
 {{if or $d.IsAuthor .Admin}}
-<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/status">{{template "csrf" .CSRF}}
-{{if eq $i.Status "closed"}}<input type="hidden" name="status" value="open"><button class="btn toggle" type="submit">Otwórz ponownie</button>
-{{else}}<input type="hidden" name="status" value="closed"><button class="btn toggle" type="submit">Zamknij sprawę</button>{{end}}
-</form>
+{{if eq $i.Status "closed"}}
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/status">{{template "csrf" .CSRF}}<input type="hidden" name="status" value="open"><button class="btn toggle" type="submit">Otwórz ponownie</button></form>
+{{else}}
+<details><summary class="btn toggle">Zamknij sprawę</summary><div class="notice stack"><p>Zamknięcie sprawy nie anuluje oczekujących wiadomości. Mogą zostać wysłane; wycofaj je osobno przed zamknięciem.</p><form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/status">{{template "csrf" .CSRF}}<input type="hidden" name="status" value="closed"><button class="btn danger" type="submit">Potwierdź zamknięcie</button></form></div></details>
+{{end}}
 {{end}}
 </section>
 </aside>
@@ -62,11 +63,11 @@
 {{if eq .Kind "to_manager"}}
 {{if eq .State "scheduled"}}<span class="tag plan">Zaplanowana · wyjdzie {{sendTime .SendAt}}</span>
 {{else if eq .State "cancelled"}}<span class="tag">Wycofana, nie wysłano</span>
-{{else}}<span class="tag out">Wysłano do zarządcy e-mailem{{if not .SentAt.IsZero}} · {{human .SentAt}}{{end}}</span>{{end}}
+{{else if eq .State "queued"}}<span class="tag plan">W kolejce do wysłania</span>{{else if eq .State "retrying"}}<span class="tag plan">Wysyłka nie powiodła się · ponawianie</span>{{else if eq .State "failed"}}<span class="tag">Wysyłka nie powiodła się · skontaktuj się z administratorem</span>{{else if eq .State "sent"}}<span class="tag">Przekazano do obsługi wysyłki{{if not .SentAt.IsZero}} · {{human .SentAt}}{{end}} · brak potwierdzenia dostarczenia</span>{{else}}<span class="tag">Brak potwierdzenia wysyłki · sprawdź u administratora</span>{{end}}
 {{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">Komentarz dla sąsiadów</span>{{end}}
 <span class="when">{{human .CreatedAt}}</span></div>
 <div class="body">{{paragraphs .Body}}</div>
-{{if eq .Kind "to_manager"}}{{if ne .State "cancelled"}}
+{{if and (eq .Kind "to_manager") (eq $.Data.Issue.Visibility "all")}}{{if ne .State "cancelled"}}
 <div class="reactions">
 <p class="muted">Popiera {{plural .Support "lokal" "lokale" "lokali"}}{{if .Object}} · sprzeciw: {{plural .Object "lokal" "lokale" "lokali"}}{{end}}</p>
 {{if .Objections}}<ul class="objections">{{range .Objections}}<li><b>{{.Label}}</b>{{if .Reason}}: {{.Reason}}{{else}} zgłasza sprzeciw{{end}}</li>{{end}}</ul>{{end}}
