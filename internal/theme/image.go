@@ -5,8 +5,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"image/jpeg"
-	_ "image/png" // PNG photos are accepted too
+	_ "image/jpeg" // JPEG and PNG photos are accepted
+	_ "image/png"
+
+	"github.com/gen2brain/webp"
+	"github.com/mleczakm/domofon/internal/imgenc"
 )
 
 // Limits of an uploaded cover photo.
@@ -20,12 +23,12 @@ const (
 
 // Errors shown to the administrator.
 var (
-	ErrFormat = errors.New("Zdjęcie musi być w formacie JPEG albo PNG.")
+	ErrFormat = errors.New("Zdjęcie musi być w formacie JPEG, PNG albo WebP.")
 	ErrSize   = errors.New("Zdjęcie jest za duże: najwyżej 15 MB i 60 megapikseli.")
 	ErrSmall  = errors.New("Zdjęcie jest za małe: krótszy bok musi mieć co najmniej 320 pikseli.")
 )
 
-// Cover is a processed photo: two JPEG sizes without any metadata (no location, no camera data) and the
+// Cover is a processed photo: two WebP sizes without any metadata (no location, no camera data) and the
 // colours found in it.
 type Cover struct {
 	Large, Small []byte
@@ -37,8 +40,17 @@ func Process(data []byte) (Cover, error) {
 	if len(data) > MaxUploadBytes {
 		return Cover{}, ErrSize
 	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || format != "jpeg" && format != "png" {
+	isWebP := len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP"
+	var cfg image.Config
+	var format string
+	var err error
+	if isWebP {
+		cfg, err = webp.DecodeConfig(bytes.NewReader(data))
+		format = "webp"
+	} else {
+		cfg, format, err = image.DecodeConfig(bytes.NewReader(data))
+	}
+	if err != nil || format != "jpeg" && format != "png" && format != "webp" {
 		return Cover{}, ErrFormat
 	}
 	if cfg.Width*cfg.Height > maxPixels {
@@ -47,7 +59,12 @@ func Process(data []byte) (Cover, error) {
 	if min(cfg.Width, cfg.Height) < minSide {
 		return Cover{}, ErrSmall
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	var img image.Image
+	if isWebP {
+		img, err = webp.Decode(bytes.NewReader(data))
+	} else {
+		img, _, err = image.Decode(bytes.NewReader(data))
+	}
 	if err != nil {
 		return Cover{}, ErrFormat
 	}
@@ -55,110 +72,17 @@ func Process(data []byte) (Cover, error) {
 	if format == "jpeg" {
 		orientation = exifOrientation(data)
 	}
-	large := orient(resize(img, LargeSide, LargeSide), orientation)
-	small := orient(resize(large, SmallSide, SmallSide), 1)
+	large := orient(imgenc.Fit(img, LargeSide, LargeSide), orientation)
+	small := imgenc.Fit(large, SmallSide, SmallSide)
 	var out Cover
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, large, &jpeg.Options{Quality: 82}); err != nil {
+	if out.Large, err = imgenc.WebP(large, 80); err != nil {
 		return Cover{}, err
 	}
-	out.Large = append([]byte(nil), buf.Bytes()...)
-	buf.Reset()
-	if err := jpeg.Encode(&buf, small, &jpeg.Options{Quality: 78}); err != nil {
+	if out.Small, err = imgenc.WebP(small, 76); err != nil {
 		return Cover{}, err
 	}
-	out.Small = append([]byte(nil), buf.Bytes()...)
 	out.Seeds = Extract(small)
 	return out, nil
-}
-
-// resize scales a picture down (never up) to fit in maxW×maxH, averaging the pixels it covers.
-func resize(src image.Image, maxW, maxH int) *image.RGBA {
-	b := src.Bounds()
-	sw, sh := b.Dx(), b.Dy()
-	w, h := sw, sh
-	if w > maxW || h > maxH {
-		if sw*maxH > sh*maxW {
-			w, h = maxW, max(1, sh*maxW/sw)
-		} else {
-			w, h = max(1, sw*maxH/sh), maxH
-		}
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	sums := make([]uint64, w*h*3)
-	counts := make([]uint32, w*h)
-	at := pixelReader(src)
-	for y := 0; y < sh; y++ {
-		dy := y * h / sh
-		for x := 0; x < sw; x++ {
-			r, g, bb := at(b.Min.X+x, b.Min.Y+y)
-			i := dy*w + x*w/sw
-			sums[i*3] += uint64(r)
-			sums[i*3+1] += uint64(g)
-			sums[i*3+2] += uint64(bb)
-			counts[i]++
-		}
-	}
-	for i, n := range counts {
-		if n == 0 {
-			continue
-		}
-		o := i * 4
-		dst.Pix[o] = uint8(sums[i*3] / uint64(n))
-		dst.Pix[o+1] = uint8(sums[i*3+1] / uint64(n))
-		dst.Pix[o+2] = uint8(sums[i*3+2] / uint64(n))
-		dst.Pix[o+3] = 255
-	}
-	return dst
-}
-
-// pixelReader gives fast access to 8-bit RGB of the common decoded image types.
-func pixelReader(src image.Image) func(x, y int) (uint8, uint8, uint8) {
-	switch m := src.(type) {
-	case *image.YCbCr:
-		return func(x, y int) (uint8, uint8, uint8) {
-			yi, ci := m.YOffset(x, y), m.COffset(x, y)
-			return ycc(m.Y[yi], m.Cb[ci], m.Cr[ci])
-		}
-	case *image.RGBA:
-		return func(x, y int) (uint8, uint8, uint8) {
-			i := m.PixOffset(x, y)
-			return m.Pix[i], m.Pix[i+1], m.Pix[i+2]
-		}
-	case *image.NRGBA:
-		return func(x, y int) (uint8, uint8, uint8) {
-			i := m.PixOffset(x, y)
-			a := uint32(m.Pix[i+3])
-			// transparent parts of a PNG become white
-			mix := func(v uint8) uint8 { return uint8((uint32(v)*a + 255*(255-a)) / 255) }
-			return mix(m.Pix[i]), mix(m.Pix[i+1]), mix(m.Pix[i+2])
-		}
-	case *image.Gray:
-		return func(x, y int) (uint8, uint8, uint8) {
-			v := m.Pix[m.PixOffset(x, y)]
-			return v, v, v
-		}
-	}
-	return func(x, y int) (uint8, uint8, uint8) {
-		r, g, b, a := src.At(x, y).RGBA()
-		mix := func(v uint32) uint8 { return uint8((v + (0xffff - a)) >> 8) }
-		return mix(r), mix(g), mix(b)
-	}
-}
-
-func ycc(y, cb, cr uint8) (uint8, uint8, uint8) {
-	yy := int32(y) * 0x10101
-	cb1, cr1 := int32(cb)-128, int32(cr)-128
-	clip := func(v int32) uint8 {
-		if uint32(v)&0xff000000 == 0 {
-			return uint8(v >> 16)
-		}
-		if v < 0 {
-			return 0
-		}
-		return 255
-	}
-	return clip(yy + 91881*cr1), clip(yy - 22554*cb1 - 46802*cr1), clip(yy + 116130*cb1)
 }
 
 // exifOrientation reads the orientation a phone stores instead of rotating the pixels (1 when absent).

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -47,7 +46,9 @@ type Attachment struct {
 }
 
 // Image reports whether the browser may show the file in the page.
-func (a Attachment) Image() bool { return a.MIME == "image/jpeg" || a.MIME == "image/png" }
+func (a Attachment) Image() bool {
+	return a.MIME == "image/webp" || a.MIME == "image/jpeg" || a.MIME == "image/png"
+}
 
 const attachmentCols = `id, tenant_id, COALESCE(issue_id, 0), COALESCE(entry_id, 0), COALESCE(uploader_id, 0), origin, state, skip_reason, name, mime, size, sha256, storage_key, created_at`
 
@@ -73,31 +74,9 @@ func (s *Store) path(key string) (string, error) {
 	return filepath.Join(s.filesDir(), filepath.FromSlash(key)), nil
 }
 
-// writeFile stores bytes under a random name and returns the key and the checksum.
-func (s *Store) writeFile(data []byte) (key, sum string, err error) {
-	var rnd [16]byte
-	if _, err := rand.Read(rnd[:]); err != nil {
-		return "", "", err
-	}
-	name := hex.EncodeToString(rnd[:])
-	key = name[:2] + "/" + name
-	p, err := s.path(key)
-	if err != nil {
-		return "", "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-		return "", "", err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o640); err != nil {
-		return "", "", err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		return "", "", err
-	}
+func checksum(data []byte) string {
 	h := sha256.Sum256(data)
-	return key, hex.EncodeToString(h[:]), nil
+	return hex.EncodeToString(h[:])
 }
 
 // SaveUpload keeps a cleaned file uploaded by a member until it is used in a message.
@@ -109,14 +88,9 @@ func (s *Store) SaveUpload(ctx context.Context, tenantID int64, uploader User, n
 	if n >= MaxPendingPerUser {
 		return Attachment{}, ErrAttachment("Masz za dużo plików czekających na wysłanie. Wyślij wiadomość albo usuń niepotrzebne pliki.")
 	}
-	key, sum, err := s.writeFile(data)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO attachments (tenant_id, uploader_id, origin, state, name, mime, size, sha256, storage_key, data, created_at)
+		VALUES (?, ?, 'upload', 'pending', ?, ?, ?, ?, '', ?, ?)`, tenantID, uploader.ID, name, mime, len(data), checksum(data), data, s.ts())
 	if err != nil {
-		return Attachment{}, err
-	}
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO attachments (tenant_id, uploader_id, origin, state, name, mime, size, sha256, storage_key, created_at)
-		VALUES (?, ?, 'upload', 'pending', ?, ?, ?, ?, ?, ?)`, tenantID, uploader.ID, name, mime, len(data), sum, key, s.ts())
-	if err != nil {
-		s.removeFile(key)
 		return Attachment{}, err
 	}
 	id, _ := res.LastInsertId()
@@ -135,6 +109,9 @@ func (s *Store) DeletePending(ctx context.Context, tenantID, id, userID int64) e
 }
 
 func (s *Store) removeFile(key string) {
+	if key == "" {
+		return
+	}
 	if p, err := s.path(key); err == nil {
 		_ = os.Remove(p)
 	}
@@ -146,8 +123,16 @@ func (s *Store) Attachment(ctx context.Context, tenantID, id int64) (Attachment,
 	return a, notFound(err)
 }
 
-// Read returns the bytes of a stored file.
+// ReadAttachment returns the bytes of a stored file: from the database, or from the files folder for
+// attachments saved before files moved into the database.
 func (s *Store) ReadAttachment(a Attachment) ([]byte, error) {
+	var data []byte
+	if err := s.DB.QueryRow(`SELECT data FROM attachments WHERE id = ?`, a.ID).Scan(&data); err != nil {
+		return nil, notFound(err)
+	}
+	if data != nil || a.Key == "" {
+		return data, nil
+	}
 	p, err := s.path(a.Key)
 	if err != nil {
 		return nil, err
@@ -195,20 +180,14 @@ func (s *Store) attachTx(ctx context.Context, tx *sql.Tx, tenantID, issueID, ent
 // SaveInbound keeps (or records as skipped) a file that came with the manager's reply. Skipped files keep
 // their name and the reason, so the page can say what did not make it.
 func (s *Store) SaveInbound(ctx context.Context, tenantID, issueID, entryID int64, name, mime string, data []byte, skipReason string) error {
-	state, key, sum := "attached", "", ""
+	state, sum, blob := "attached", "", data
 	if skipReason != "" {
-		state = "skipped"
+		state, blob = "skipped", nil
 	} else {
-		var err error
-		if key, sum, err = s.writeFile(data); err != nil {
-			return err
-		}
+		sum = checksum(data)
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO attachments (tenant_id, issue_id, entry_id, origin, state, skip_reason, name, mime, size, sha256, storage_key, created_at)
-		VALUES (?, ?, ?, 'inbound', ?, ?, ?, ?, ?, ?, ?, ?)`, tenantID, issueID, entryID, state, skipReason, name, mime, len(data), sum, key, s.ts())
-	if err != nil && key != "" {
-		s.removeFile(key)
-	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO attachments (tenant_id, issue_id, entry_id, origin, state, skip_reason, name, mime, size, sha256, storage_key, data, created_at)
+		VALUES (?, ?, ?, 'inbound', ?, ?, ?, ?, ?, ?, '', ?, ?)`, tenantID, issueID, entryID, state, skipReason, name, mime, len(data), sum, blob, s.ts())
 	return err
 }
 
@@ -332,7 +311,7 @@ func (s *Store) MissingFiles(ctx context.Context) ([]int64, error) {
 	return out, rows.Err()
 }
 
-// BackupFiles copies the files that rows point to into dir, keeping their keys, so that a database copy
+// BackupFiles copies the files of older attachments (kept outside the database) into dir, keeping their keys, so that a database copy
 // and its files can be restored together.
 func (s *Store) BackupFiles(ctx context.Context, dir string) (int, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT storage_key FROM attachments WHERE storage_key != ''`)
@@ -349,20 +328,6 @@ func (s *Store) BackupFiles(ctx context.Context, dir string) (int, error) {
 		keys = append(keys, k)
 	}
 	_ = rows.Close()
-	// cover photos of communities are files too
-	covers, err := s.DB.QueryContext(ctx, `SELECT id, cover_version FROM tenants WHERE cover_version > 0`)
-	if err != nil {
-		return 0, err
-	}
-	for covers.Next() {
-		var id, v int64
-		if err := covers.Scan(&id, &v); err != nil {
-			_ = covers.Close()
-			return 0, err
-		}
-		keys = append(keys, CoverKey(id, v, "large"), CoverKey(id, v, "small"))
-	}
-	_ = covers.Close()
 	n := 0
 	for _, k := range keys {
 		src, err := s.path(k)

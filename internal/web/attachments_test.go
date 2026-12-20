@@ -1,10 +1,12 @@
 package web
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -87,7 +89,7 @@ func TestAttachmentUploadSendAndDownload(t *testing.T) {
 	tw := e.town("dom", "zarzadca@administrator24.pl", "administrator24.pl", "admin@dom.example.com")
 
 	code, up := tw.jan.upload("/dom/zalaczniki", "../../Dach.JPG", photo(t, 60, 40))
-	if code != http.StatusCreated || up["name"] != "Dach.jpg" || up["mime"] != "image/jpeg" {
+	if code != http.StatusCreated || up["name"] != "Dach.webp" || up["mime"] != "image/webp" {
 		t.Fatalf("upload: %d %v", code, up)
 	}
 	code, pdf := tw.jan.upload("/dom/zalaczniki", "protokol.pdf", []byte(tinyPDF))
@@ -140,12 +142,12 @@ func TestAttachmentUploadSendAndDownload(t *testing.T) {
 			names = append(names, fn)
 			raw, _ := io.ReadAll(p)
 			dec, derr := base64.StdEncoding.DecodeString(strings.ReplaceAll(string(raw), "\r\n", ""))
-			if derr != nil || (strings.HasSuffix(fn, ".jpg") && bytes.Contains(dec, []byte("GPS 52"))) {
+			if derr != nil || (strings.HasSuffix(fn, ".webp") && bytes.Contains(dec, []byte("GPS 52"))) {
 				t.Fatalf("attachment %s: %v / metadata present", fn, derr)
 			}
 		}
 	}
-	if strings.Join(names, ",") != "Dach.jpg,protokol.pdf" {
+	if strings.Join(names, ",") != "Dach.webp,protokol.pdf" {
 		t.Fatalf("attached names: %v", names)
 	}
 	// used files are no longer pending: they cannot be attached again
@@ -156,7 +158,7 @@ func TestAttachmentUploadSendAndDownload(t *testing.T) {
 	// neighbours open the file of a community issue with the safe headers
 	resp, body = tw.marta.raw(up["url"].(string))
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Content-Type-Options") != "nosniff" ||
-		!strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") || resp.Header.Get("Content-Type") != "image/jpeg" ||
+		!strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") || resp.Header.Get("Content-Type") != "image/webp" ||
 		!strings.HasPrefix(resp.Header.Get("Content-Disposition"), "inline") || len(body) == 0 {
 		t.Fatalf("download: %d %v", resp.StatusCode, resp.Header)
 	}
@@ -291,7 +293,7 @@ func TestManagerAttachmentsAreKeptOrRecordedAsSkipped(t *testing.T) {
 		"--B\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nWysyłam protokół i zdjęcie.\r\n" +
 		part("protokol.pdf", "application/pdf", []byte(tinyPDF)) +
 		part("zdjecie.jpg", "image/jpeg", photo(t, 30, 30)) +
-		part("makro.docm", "application/vnd.ms-word", []byte("PK\x03\x04macro")) +
+		part("makro.docm", "application/vnd.ms-word", macroDocx(t)) +
 		part("udaje.jpg", "image/jpeg", []byte("<html>not a jpeg</html>")) +
 		part("czwarty.pdf", "application/pdf", []byte(tinyPDF)) +
 		part("piaty.pdf", "application/pdf", []byte(tinyPDF)) +
@@ -313,18 +315,18 @@ func TestManagerAttachmentsAreKeptOrRecordedAsSkipped(t *testing.T) {
 	if len(got) != 6 {
 		t.Fatalf("recorded: %+v", reply.Attachments)
 	}
-	for _, name := range []string{"protokol.pdf", "zdjecie.jpg", "czwarty.pdf"} {
+	for _, name := range []string{"protokol.pdf", "zdjecie.webp", "czwarty.pdf"} {
 		if got[name].State != "attached" || got[name].Origin != "inbound" {
 			t.Errorf("%s: %+v", name, got[name])
 		}
 	}
-	for name, why := range map[string]string{"makro.docm": "nieobsługiwany typ", "udaje.jpg": "nieobsługiwany typ", "piaty.pdf": "za dużo plików"} {
+	for name, why := range map[string]string{"makro.docm": "dokument z makrami lub skryptami", "udaje.jpg": "nieobsługiwany typ", "piaty.pdf": "za dużo plików"} {
 		if got[name].State != "skipped" || got[name].SkipReason != why {
 			t.Errorf("%s: %+v (want skipped: %s)", name, got[name], why)
 		}
 	}
 	// a neighbour opens the kept file; the metadata of the photo is gone
-	resp, body := tw.marta.raw("/dom/zalaczniki/" + strconv.FormatInt(got["zdjecie.jpg"].ID, 10))
+	resp, body := tw.marta.raw("/dom/zalaczniki/" + strconv.FormatInt(got["zdjecie.webp"].ID, 10))
 	if resp.StatusCode != http.StatusOK || bytes.Contains(body, []byte("GPS 52")) {
 		t.Fatalf("inbound photo: %d", resp.StatusCode)
 	}
@@ -370,25 +372,18 @@ func TestOrphanFilesAreCleanedAndBackupCoversFiles(t *testing.T) {
 	if _, err := os.Stat(stray); err == nil {
 		t.Fatal("stray file kept")
 	}
-	// backup: the database copy and the files restore together
+	// backup: files are in the database, so its copy carries them
 	dir := t.TempDir()
 	dbCopy := filepath.Join(dir, "copy.db")
 	if err := e.st.Backup(ctx, dbCopy); err != nil {
 		t.Fatal(err)
-	}
-	filesCopy := filepath.Join(dir, "files")
-	if k, err := e.st.BackupFiles(ctx, filesCopy); err != nil || k != 1 {
-		t.Fatalf("backup files: %d %v", k, err)
 	}
 	restored, err := store.Open(ctx, dbCopy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer restored.Close()
-	restored.FilesDir = filesCopy
-	if missing, err := restored.MissingFiles(ctx); err != nil || len(missing) != 0 {
-		t.Fatalf("restored copy misses files: %v %v", missing, err)
-	}
+	restored.FilesDir = filepath.Join(dir, "nothing")
 	a, err := restored.Attachment(ctx, tw.tenant.ID, int64(used["id"].(float64)))
 	if err != nil {
 		t.Fatal(err)
@@ -396,11 +391,39 @@ func TestOrphanFilesAreCleanedAndBackupCoversFiles(t *testing.T) {
 	if data, err := restored.ReadAttachment(a); err != nil || string(data) != tinyPDF {
 		t.Fatalf("restored bytes: %v", err)
 	}
-	// and the check notices a copy made without the files
-	restored.FilesDir = filepath.Join(dir, "nothing")
-	if missing, _ := restored.MissingFiles(ctx); len(missing) != 1 {
-		t.Fatalf("missing files not noticed: %v", missing)
+	if missing, err := restored.MissingFiles(ctx); err != nil || len(missing) != 0 {
+		t.Fatalf("missing: %v %v", missing, err)
 	}
+	// an attachment saved before files moved into the database is still read from the folder and backed up
+	legacy := filepath.Join(e.st.FilesDir, "ab", "legacy")
+	_ = os.MkdirAll(filepath.Dir(legacy), 0o750)
+	_ = os.WriteFile(legacy, []byte(tinyPDF), 0o640)
+	jan := mustUser(t, e, "jan@dom.example.com")
+	res, err := e.st.DB.Exec(`INSERT INTO attachments (tenant_id, uploader_id, origin, state, name, mime, size, sha256, storage_key, created_at)
+		VALUES (?, ?, 'upload', 'pending', 'stary.pdf', 'application/pdf', ?, '', 'ab/legacy', ?)`, tw.tenant.ID, jan.ID, len(tinyPDF), store.Format(time.Now()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lid, _ := res.LastInsertId()
+	la, _ := e.st.Attachment(ctx, tw.tenant.ID, lid)
+	if data, err := e.st.ReadAttachment(la); err != nil || string(data) != tinyPDF {
+		t.Fatalf("legacy bytes: %v", err)
+	}
+	if k, err := e.st.BackupFiles(ctx, filepath.Join(dir, "files")); err != nil || k != 1 {
+		t.Fatalf("backup of legacy files: %d %v", k, err)
+	}
+}
+
+func macroDocx(t *testing.T) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, f := range [][2]string{{"[Content_Types].xml", "<Types/>"}, {"word/document.xml", "<w/>"}, {"word/vbaProject.bin", "\x00"}} {
+		w, _ := zw.Create(f[0])
+		_, _ = w.Write([]byte(f[1]))
+	}
+	_ = zw.Close()
+	return b.Bytes()
 }
 
 func (e *env) count(query string, args ...any) int {
@@ -410,4 +433,67 @@ func (e *env) count(query string, args ...any) int {
 		e.t.Fatal(err)
 	}
 	return n
+}
+
+func officeZip(t *testing.T, parts ...[2]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, f := range parts {
+		w, _ := zw.Create(f[0])
+		_, _ = w.Write([]byte(f[1]))
+	}
+	_ = zw.Close()
+	return b.Bytes()
+}
+
+func TestOfficeDocumentsGoToTheManagerAndComeBack(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzadca@administrator24.pl", "administrator24.pl", "admin@dom.example.com")
+	docx := officeZip(t, [2]string{"[Content_Types].xml", "<Types/>"}, [2]string{"word/document.xml", "<w:document/>"})
+	code, up := tw.jan.upload("/dom/zalaczniki", "Wniosek o naprawę.docx", docx)
+	if code != http.StatusCreated || up["mime"] != "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || up["image"] != false {
+		t.Fatalf("docx: %d %v", code, up)
+	}
+	if code, out := tw.jan.upload("/dom/zalaczniki", "makro.docm", macroDocx(t)); code != http.StatusUnprocessableEntity || !strings.Contains(fmt.Sprint(out["error"]), "makra") {
+		t.Fatalf("macro: %d %v", code, out)
+	}
+	if code, out := tw.jan.upload("/dom/zalaczniki", "stary.doc", []byte("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1....")); code != http.StatusUnprocessableEntity || !strings.Contains(fmt.Sprint(out["error"]), "DOCX") {
+		t.Fatalf("legacy: %d %v", code, out)
+	}
+	_, txt := tw.jan.upload("/dom/zalaczniki", "odczyty.csv", []byte("lokal;woda\n12;3,5\n"))
+	form := url.Values{"title": {"Wniosek"}, "category": {"inne"}, "visibility": {"all"}, "body": {"W załączniku wniosek i odczyty."}, "delay": {"now"},
+		"attachment": {id(up["id"]), id(txt["id"])}}
+	if code, _ := tw.jan.post("/dom/sprawy/nowa", form); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	e.flush()
+	var msg string
+	for _, m := range e.transport.msgs {
+		if strings.Contains(string(m), "administrator24") {
+			msg = string(m)
+		}
+	}
+	if !strings.Contains(msg, "wordprocessingml.document") || !strings.Contains(msg, "text/csv") {
+		t.Fatal("the documents did not go to the manager")
+	}
+	resp, _ := tw.marta.raw(txt["url"].(string))
+	if resp.Header.Get("Content-Type") != "text/csv; charset=utf-8" || !strings.HasPrefix(resp.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("csv download: %v", resp.Header)
+	}
+	// the manager answers with a spreadsheet
+	xlsx := officeZip(t, [2]string{"[Content_Types].xml", "<Types/>"}, [2]string{"xl/workbook.xml", "<workbook/>"})
+	b64 := base64.StdEncoding.EncodeToString(xlsx)
+	raw := "From: Zarządca <zarzadca@administrator24.pl>\r\nSubject: Re: [Dom #1] Wniosek\r\nMessage-ID: <x1@administrator24.pl>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n" +
+		"--B\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nW załączniku zestawienie.\r\n" +
+		"--B\r\nContent-Type: application/octet-stream; name=\"zestawienie.xlsx\"\r\nContent-Disposition: attachment; filename=\"zestawienie.xlsx\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64 + "\r\n--B--\r\n"
+	if code, out := e.webhook("sprawy@domofon.mleczki.pl", raw); code != http.StatusOK || !strings.Contains(out, "matched") {
+		t.Fatalf("webhook: %d %s", code, out)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM attachments WHERE origin = 'inbound' AND state = 'attached' AND name = 'zestawienie.xlsx' AND data IS NOT NULL`); n != 1 {
+		t.Fatalf("manager's spreadsheet not kept: %d", n)
+	}
+	if _, page := tw.marta.get("/dom/sprawy/1"); !strings.Contains(page, "zestawienie.xlsx") {
+		t.Fatal("the spreadsheet is not on the issue page")
+	}
 }

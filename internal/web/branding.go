@@ -6,7 +6,6 @@ import (
 	"html/template"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -28,8 +27,8 @@ func themeOf(t *store.Tenant) (css template.CSS, color, colorDark, cover, coverS
 		}
 	}
 	if t.CoverVersion > 0 {
-		cover = fmt.Sprintf("/%s/okladka/%d-large.jpg", t.Slug, t.CoverVersion)
-		coverSmall = fmt.Sprintf("/%s/okladka/%d-small.jpg", t.Slug, t.CoverVersion)
+		cover = fmt.Sprintf("/%s/okladka/%d-large.webp", t.Slug, t.CoverVersion)
+		coverSmall = fmt.Sprintf("/%s/okladka/%d-small.webp", t.Slug, t.CoverVersion)
 		if plainSlug(t.Slug) { // the address goes into CSS, so only letters, digits and dashes
 			css += template.CSS(fmt.Sprintf(`:root{--cover:url("%s");--cover-small:url("%s")}`, cover, coverSmall))
 		}
@@ -50,29 +49,23 @@ func plainSlug(s string) bool {
 // name changes with every new photo, so browsers may keep it for a year.
 func (s *Server) coverImage(w http.ResponseWriter, r *http.Request) {
 	t := tenantFrom(r.Context())
-	name := strings.TrimSuffix(chi.URLParam(r, "file"), ".jpg")
+	name := strings.TrimSuffix(chi.URLParam(r, "file"), ".webp")
 	v, size, ok := strings.Cut(name, "-")
 	version, err := strconv.ParseInt(v, 10, 64)
 	if !ok || err != nil || version != t.CoverVersion || version == 0 || size != "large" && size != "small" {
 		http.NotFound(w, r)
 		return
 	}
-	p, err := s.Store.CoverPath(t.ID, version, size)
+	data, err := s.Store.Cover(r.Context(), t.ID, size)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	f, err := os.Open(p)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close()
 	h := w.Header()
-	h.Set("Content-Type", "image/jpeg")
+	h.Set("Content-Type", "image/webp")
 	h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	_, _ = io.Copy(w, f)
+	_, _ = w.Write(data)
 }
 
 // saveCover takes a photo of the building (field photo), stores it without metadata and makes the palette.

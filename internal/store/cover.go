@@ -1,43 +1,32 @@
 package store
 
-import (
-	"context"
-	"fmt"
-	"os"
-	"path/filepath"
-)
+import "context"
 
-// CoverKey is the storage key of a size ("large" or "small") of a cover photo version.
-func CoverKey(tenantID, version int64, size string) string {
-	return fmt.Sprintf("covers/t%d-v%d-%s.jpg", tenantID, version, size)
-}
-
-// CoverPath is where a cover file is kept.
-func (s *Store) CoverPath(tenantID, version int64, size string) (string, error) {
-	return s.path(CoverKey(tenantID, version, size))
-}
-
-// SetCover stores a new cover photo and its palette and removes the files of the previous one.
+// SetCover stores a new cover photo (two sizes) and its palette in one transaction and returns its version.
 func (s *Store) SetCover(ctx context.Context, tenantID int64, large, small []byte, theme string) (int64, error) {
-	var old int64
-	if err := s.DB.QueryRowContext(ctx, `SELECT cover_version FROM tenants WHERE id = ?`, tenantID).Scan(&old); err != nil {
-		return 0, notFound(err)
-	}
-	version := old + 1
-	for size, data := range map[string][]byte{"large": large, "small": small} {
-		p, err := s.CoverPath(tenantID, version, size)
-		if err != nil {
-			return 0, err
-		}
-		if err := writeFileAtomic(p, data); err != nil {
-			return 0, err
-		}
-	}
-	if _, err := s.DB.ExecContext(ctx, `UPDATE tenants SET cover_version = ?, theme = ? WHERE id = ?`, version, theme, tenantID); err != nil {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
 		return 0, err
 	}
-	s.removeCoverFiles(tenantID, old)
-	return version, nil
+	defer func() { _ = tx.Rollback() }()
+	var version int64
+	if err := tx.QueryRowContext(ctx, `UPDATE tenants SET cover_version = cover_version + 1, theme = ? WHERE id = ? RETURNING cover_version`, theme, tenantID).Scan(&version); err != nil {
+		return 0, notFound(err)
+	}
+	for size, data := range map[string][]byte{"large": large, "small": small} {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tenant_covers (tenant_id, size, data) VALUES (?, ?, ?)
+			ON CONFLICT (tenant_id, size) DO UPDATE SET data = excluded.data`, tenantID, size, data); err != nil {
+			return 0, err
+		}
+	}
+	return version, tx.Commit()
+}
+
+// Cover returns one size ("large" or "small") of the current cover photo.
+func (s *Store) Cover(ctx context.Context, tenantID int64, size string) ([]byte, error) {
+	var data []byte
+	err := s.DB.QueryRowContext(ctx, `SELECT data FROM tenant_covers WHERE tenant_id = ? AND size = ?`, tenantID, size).Scan(&data)
+	return data, notFound(err)
 }
 
 // SetTheme changes only the palette (for example another colour picked from the same photo).
@@ -46,46 +35,18 @@ func (s *Store) SetTheme(ctx context.Context, tenantID int64, theme string) erro
 	return err
 }
 
-// RemoveCover goes back to the default look and deletes the photo files.
+// RemoveCover goes back to the default look and deletes the photo.
 func (s *Store) RemoveCover(ctx context.Context, tenantID int64) error {
-	var old int64
-	if err := s.DB.QueryRowContext(ctx, `SELECT cover_version FROM tenants WHERE id = ?`, tenantID).Scan(&old); err != nil {
-		return notFound(err)
-	}
-	if _, err := s.DB.ExecContext(ctx, `UPDATE tenants SET cover_version = 0, theme = '' WHERE id = ?`, tenantID); err != nil {
-		return err
-	}
-	s.removeCoverFiles(tenantID, old)
-	return nil
-}
-
-func (s *Store) removeCoverFiles(tenantID, version int64) {
-	if version <= 0 {
-		return
-	}
-	for _, size := range []string{"large", "small"} {
-		if p, err := s.CoverPath(tenantID, version, size); err == nil {
-			_ = os.Remove(p)
-		}
-	}
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".cover-*")
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM tenant_covers WHERE tenant_id = ?`, tenantID); err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
+	if _, err := tx.ExecContext(ctx, `UPDATE tenants SET cover_version = 0, theme = '' WHERE id = ?`, tenantID); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return tx.Commit()
 }

@@ -10,7 +10,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
@@ -76,21 +75,21 @@ func TestCommunityPhotoGivesItsColoursAndBackground(t *testing.T) {
 		t.Fatalf("stored: %+v", ten)
 	}
 	_, page := tw.jan.get("/dom/")
-	if !strings.Contains(page, "--brand:#") || !strings.Contains(page, `--cover:url("/dom/okladka/1-large.jpg")`) || !strings.Contains(page, `class="cover-hero"`) {
+	if !strings.Contains(page, "--brand:#") || !strings.Contains(page, `--cover:url("/dom/okladka/1-large.webp")`) || !strings.Contains(page, `class="cover-hero"`) {
 		t.Fatal("the community page has no palette or cover")
 	}
 	if !strings.Contains(page, `<meta name="robots" content="noindex, nofollow">`) {
 		t.Fatal("community pages must stay out of search engines")
 	}
 	// the cover is public, cached for long and stripped of metadata
-	resp, body := e.browser().raw("/dom/okladka/1-small.jpg")
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/jpeg" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+	resp, body := e.browser().raw("/dom/okladka/1-small.webp")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/webp" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
 		t.Fatalf("cover: %d %v", resp.StatusCode, resp.Header)
 	}
 	if bytes.Contains(body, []byte("Exif")) {
 		t.Fatal("EXIF in the stored cover")
 	}
-	if resp, _ := e.browser().raw("/dom/okladka/0-small.jpg"); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := e.browser().raw("/dom/okladka/0-small.webp"); resp.StatusCode != http.StatusNotFound {
 		t.Fatal("an old or made-up version must not be served")
 	}
 	// another colour from the same photo
@@ -101,16 +100,18 @@ func TestCommunityPhotoGivesItsColoursAndBackground(t *testing.T) {
 		t.Fatalf("colour not changed: %s", after)
 	}
 	tw.admin.post("/dom/admin/wyglad/kolor", url.Values{"pick": {"9"}}) // ignored
-	// a new photo replaces the files of the old one
+	// a new photo replaces the old one in the database: still one row per size
 	tw.admin.uploadCover("/dom/admin/wyglad", brickWall(t))
-	old, _ := e.st.CoverPath(ten.ID, 1, "large")
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Fatalf("old cover kept: %v", err)
+	if n := e.count(`SELECT COUNT(*) FROM tenant_covers WHERE tenant_id = ?`, ten.ID); n != 2 {
+		t.Fatalf("cover rows: %d", n)
+	}
+	if resp, _ := e.browser().raw("/dom/okladka/1-small.webp"); resp.StatusCode != http.StatusNotFound {
+		t.Fatal("the previous version must not be served")
 	}
 	// back to the default look
 	tw.admin.post("/dom/admin/wyglad/usun", url.Values{})
 	_, page = tw.jan.get("/dom/")
-	if strings.Contains(page, "--brand:#") || strings.Contains(page, "okladka") {
+	if strings.Contains(page, "--brand:#") || strings.Contains(page, "okladka") || e.count(`SELECT COUNT(*) FROM tenant_covers`) != 0 {
 		t.Fatal("default look not restored")
 	}
 	var n int

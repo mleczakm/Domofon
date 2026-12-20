@@ -289,14 +289,14 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await jan.locator('#title').fill('Testowa lampa na klatce');
     await jan.locator('#body').fill('Proszę o sprawdzenie testowej lampy na klatce.');
     const picker=jan.locator('[data-attachment-picker]');
-    await picker.locator('input[type=file]').setInputFiles({name:'zly.txt',mimeType:'text/plain',buffer:Buffer.from('nie jest obrazem')});
+    await picker.locator('input[type=file]').setInputFiles({name:'skrypt.js',mimeType:'text/javascript',buffer:Buffer.from('alert(1)')});
     await picker.locator('[data-attachment-status]').getByText(/typ|plik|obsług/i).waitFor();
     assert.equal(await jan.locator('#body').inputValue(),'Proszę o sprawdzenie testowej lampy na klatce.');
     const png=execFileSync('python3',['-c',"import struct,zlib,sys; c=lambda t,d:struct.pack('!I',len(d))+t+d+struct.pack('!I',zlib.crc32(t+d)); sys.stdout.buffer.write(b'\\x89PNG\\r\\n\\x1a\\n'+c(b'IHDR',struct.pack('!IIBBBBB',1,1,8,2,0,0,0))+c(b'IDAT',zlib.compress(b'\\x00\\xff\\x00\\x00'))+c(b'IEND',b''))"]);
     await picker.locator('input[type=file]').setInputFiles({name:'lampa.png',mimeType:'image/png',buffer:png});
     await picker.getByText('Załączniki gotowe do wysłania.').waitFor();
     assert.equal(await picker.locator('input[name=attachment]').count(),1);
-    await picker.getByRole('button',{name:'Usuń załącznik lampa.png'}).click();
+    await picker.getByRole('button',{name:'Usuń załącznik lampa.webp'}).click();
     await picker.getByText('Załącznik usunięty.').waitFor();
     assert.equal(await picker.locator('input[name=attachment]').count(),0);
     await picker.locator('input[type=file]').setInputFiles({name:'lampa.png',mimeType:'image/png',buffer:png});
@@ -304,8 +304,8 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await jan.locator('#delay').selectOption('24h');
     await jan.getByRole('button',{name:'Zaplanuj wysyłkę'}).click();
     assert.ok(await jan.getByRole('heading',{name:/Testowa lampa na klatce/}).isVisible());
-    assert.ok(await jan.locator('.entry').getByRole('link',{name:'lampa.png'}).isVisible());
-    assert.ok(await jan.locator('.entry img[alt=\"Podgląd: lampa.png\"]').isVisible());
+    assert.ok(await jan.locator('.entry').getByRole('link',{name:'lampa.webp'}).isVisible());
+    assert.ok(await jan.locator('.entry img[alt=\"Podgląd: lampa.webp\"]').isVisible());
     assert.ok(await jan.getByText('Zaplanowana',{exact:false}).first().isVisible());
     await jan.getByText('Oznacz jako w realizacji').click();
     await jan.locator('#progress-note').fill('Zamówiono serwis.');

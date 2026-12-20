@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,11 +42,14 @@ func TestRestoreCheckReadsAttachmentsAndNoticesDamage(t *testing.T) {
 		t.Fatal("the check modified the copy")
 	}
 	// a damaged file is noticed
-	var key string
-	_ = e.st.DB.QueryRow(`SELECT storage_key FROM attachments WHERE storage_key != ''`).Scan(&key)
-	if err := os.WriteFile(filepath.Join(copyDB+".files", filepath.FromSlash(key)), []byte("uszkodzony"), 0o640); err != nil {
+	damage, err := sql.Open("sqlite", copyDB)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := damage.Exec(`UPDATE attachments SET data = CAST('uszkodzony' AS BLOB)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = damage.Close()
 	if rep, _ := store.RestoreCheck(ctx, copyDB); rep.OK() || len(rep.Problems) != 1 {
 		t.Fatalf("damaged file not noticed: %+v", rep)
 	}

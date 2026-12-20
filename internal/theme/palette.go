@@ -2,6 +2,7 @@ package theme
 
 import (
 	"encoding/json"
+	"github.com/mleczakm/domofon/internal/imgenc"
 	"image"
 	"math"
 	"sort"
@@ -57,7 +58,7 @@ type cluster struct {
 // Extract finds up to five characteristic colours of a picture, the most striking first. Big calm areas
 // (sky, plaster) count, but a vivid colour that covers a fair part of the photo wins over a dull one.
 func Extract(img image.Image) []Seed {
-	small := resize(img, 64, 64)
+	small := imgenc.Fit(img, 64, 64)
 	b := small.Bounds()
 	type px struct{ L, A, B float64 }
 	var pts []px

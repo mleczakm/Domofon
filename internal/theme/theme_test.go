@@ -3,6 +3,7 @@ package theme
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/gen2brain/webp"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -72,11 +73,11 @@ func TestPaletteFromAPhotoKeepsTextReadable(t *testing.T) {
 		}
 	}
 	// the cover is re-encoded and scaled down
-	large, _, err := image.DecodeConfig(bytes.NewReader(cover.Large))
+	large, err := webp.DecodeConfig(bytes.NewReader(cover.Large))
 	if err != nil || large.Width != 800 {
 		t.Fatalf("large: %+v %v", large, err)
 	}
-	small, _, _ := image.DecodeConfig(bytes.NewReader(cover.Small))
+	small, _ := webp.DecodeConfig(bytes.NewReader(cover.Small))
 	if small.Width != SmallSide || small.Height != 540 {
 		t.Fatalf("small: %+v", small)
 	}
@@ -118,7 +119,7 @@ func TestPhoneOrientationIsApplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, _, _ := image.DecodeConfig(bytes.NewReader(cover.Large))
+	cfg, _ := webp.DecodeConfig(bytes.NewReader(cover.Large))
 	if cfg.Width != 400 || cfg.Height != 800 {
 		t.Fatalf("rotated: %dx%d", cfg.Width, cfg.Height)
 	}

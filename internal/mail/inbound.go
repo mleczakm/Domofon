@@ -483,6 +483,10 @@ func (rc *Receiver) keepFiles(ctx context.Context, res Result, in []InFile) int 
 				reason = "za duży"
 			case err == files.ErrType:
 				reason = "nieobsługiwany typ"
+			case err == files.ErrMacro, err == files.ErrActive:
+				reason = "dokument z makrami lub skryptami"
+			case err == files.ErrLegacy:
+				reason = "stary format pliku"
 			case err == files.ErrTooBig, err == files.ErrPixels:
 				reason = "za duży"
 			case err != nil:

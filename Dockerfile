@@ -5,7 +5,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/domofon ./cmd/domofon
+RUN CGO_ENABLED=0 go build -tags nodynamic -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/domofon ./cmd/domofon
 
 FROM alpine:3
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 1000 domofon && mkdir -p /data && chown domofon /data

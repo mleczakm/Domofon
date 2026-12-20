@@ -31,7 +31,8 @@ func (r RestoreReport) OK() bool {
 }
 
 // RestoreCheck opens a backup copy read-only (it never migrates or changes it), runs the integrity and
-// foreign key checks and reads every stored attachment from <path>.files, comparing size and checksum.
+// foreign key checks and reads every stored attachment (from the copy itself, or for older ones from
+// <path>.files), comparing size and checksum.
 func RestoreCheck(ctx context.Context, path string) (RestoreReport, error) {
 	var r RestoreReport
 	if _, err := os.Stat(path); err != nil {
@@ -72,6 +73,34 @@ func RestoreCheck(ctx context.Context, path string) (RestoreReport, error) {
 	}
 	_ = arows.Close()
 	r.Attachments = len(list)
+	// files kept in the database (a backup made before they moved there has no such column)
+	var hasData int
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('attachments') WHERE name = 'data'`).Scan(&hasData)
+	if hasData > 0 {
+		brows, err := db.QueryContext(ctx, `SELECT id, size, sha256, data FROM attachments WHERE data IS NOT NULL`)
+		if err != nil {
+			return r, err
+		}
+		for brows.Next() {
+			var id, size int64
+			var sum string
+			var data []byte
+			if err := brows.Scan(&id, &size, &sum, &data); err != nil {
+				_ = brows.Close()
+				return r, err
+			}
+			r.Attachments++
+			switch {
+			case int64(len(data)) != size:
+				r.Problems = append(r.Problems, fmt.Sprintf("zły rozmiar załącznika %d", id))
+			case sum != "" && sha256Hex(data) != sum:
+				r.Problems = append(r.Problems, fmt.Sprintf("zła suma kontrolna załącznika %d", id))
+			default:
+				r.AttachmentsRead++
+			}
+		}
+		_ = brows.Close()
+	}
 	dir := path + ".files"
 	for _, a := range list {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(a.key)))
