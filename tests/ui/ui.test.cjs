@@ -527,6 +527,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await large.getByRole('button',{name:'Szukaj'}).click();
     assert.equal(await large.locator('.issue').count(),1);
     assert.ok(await large.getByText('Najstarsza unikalna sprawa testowa').isVisible());
+    assert.doesNotMatch(await large.locator('.issue .pill.waiting').innerText(),/\d+ dni|od dziś/, 'bez potwierdzonej daty nie pokazujemy wieku oczekiwania');
     const oldestHref=await large.locator('.issue .title').getAttribute('href');
     const oldestNumber=Number(oldestHref.match(/\/sprawy\/(\d+)/)[1]);
     await large.goto(url+'/slowackiego2/sprawy/1');
@@ -668,6 +669,17 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(data.can_nudge,false,'nie należy proponować ponaglenia przed potwierdzeniem dostarczenia');
         assert.equal(data.level,0,'nie należy naliczać progów oczekiwania przed potwierdzeniem dostarczenia');
       } finally { await history.close(); }
+    });
+    await t.test('U14: oczekiwanie zaczyna się od ostatniego potwierdzenia, nie ostatniego wpisu', {todo:'B14: kolejność ID nie musi odpowiadać kolejności wysyłki'}, async () => {
+      const page=await browser.newPage({storageState:adminState});
+      try {
+        const expected=execFileSync('python3',[path.join(__dirname,'waiting-order-fixture.py'),env.DATABASE_PATH,String(oldestNumber)],{encoding:'utf8'}).trim();
+        const response=await page.request.get(url+'/slowackiego2/sprawy/'+oldestNumber+'/przypomnienia');
+        assert.equal(response.status(),200);
+        const data=await response.json();
+        assert.equal(data.since,expected,'czas oczekiwania musi zacząć się od najpóźniejszego potwierdzenia');
+        assert.equal(data.can_nudge,false,'świeżo dostarczona wiadomość nie powinna kwalifikować się do ponaglenia');
+      } finally { await page.close(); }
     });
     await t.test('U02: kolejka nie ujawnia zdarzenia prywatnej sprawy', async () => {
       const history=await browser.newPage({storageState:adminState});
