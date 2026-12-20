@@ -22,7 +22,8 @@
 <p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.</p>
 {{end}}
 <label class="sr-only" for="body">Treść wpisu</label>
-<textarea id="body" name="body" rows="4" required></textarea>
+<textarea id="body" name="body" rows="4" minlength="2" maxlength="10000" required aria-describedby="entry-body-hint"></textarea>
+<span class="hint" id="entry-body-hint">Wpis może mieć od 2 do 10 000 znaków.</span>
 <div class="row"><button class="btn primary" data-entry-submit type="submit" style="margin-left:auto">Wyślij</button></div>
 </form>
 </section>{{end}}
@@ -64,7 +65,7 @@
 {{if eq .State "scheduled"}}<span class="tag plan">Zaplanowana · wyjdzie {{sendTime .SendAt}}</span>
 {{else if eq .State "cancelled"}}<span class="tag">Wycofana, nie wysłano</span>
 {{else if eq .State "queued"}}<span class="tag plan">W kolejce do wysłania</span>{{else if eq .State "retrying"}}<span class="tag plan">Wysyłka nie powiodła się · ponawianie</span>{{else if eq .State "failed"}}<span class="tag">Wysyłka nie powiodła się · skontaktuj się z administratorem</span>{{else if eq .State "sent"}}<span class="tag">Przekazano do obsługi wysyłki{{if not .SentAt.IsZero}} · {{human .SentAt}}{{end}} · brak potwierdzenia dostarczenia</span>{{else}}<span class="tag">Brak potwierdzenia wysyłki · sprawdź u administratora</span>{{end}}
-{{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">Komentarz dla sąsiadów</span>{{end}}
+{{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">{{if eq $.Data.Issue.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</span>{{end}}
 <span class="when">{{human .CreatedAt}}</span></div>
 <div class="body">{{paragraphs .Body}}</div>
 {{if eq .Kind "to_manager"}}{{if ne .State "cancelled"}}

@@ -27,7 +27,7 @@ html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font); }
 a { color: var(--brand); }
 a:hover { color: var(--brand-ink); }
-h1, h2, h3 { font-family: var(--display); line-height: 1.15; margin: 0; letter-spacing: -.01em; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.15; margin: 0; letter-spacing: -.01em; overflow-wrap: anywhere; }
 h1 { font-size: clamp(26px, 4vw, 34px); }
 h2 { font-size: 22px; }
 p { margin: 0; }

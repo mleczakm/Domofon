@@ -97,8 +97,17 @@
   }
 
   var es = new EventSource(stream);
-  es.onopen = function () { if (live) live.classList.add("on"); };
-  es.onerror = function () { if (live) live.classList.remove("on"); };
+  var disconnected = false;
+  es.onopen = function () {
+    if (live) live.classList.add("on");
+    if (disconnected) toast("Połączenie na żywo zostało przywrócone. Odśwież stronę, aby sprawdzić zmiany.");
+    disconnected = false;
+  };
+  es.onerror = function () {
+    if (live) live.classList.remove("on");
+    if (!disconnected) toast("Połączenie na żywo przerwane. Trwa próba ponownego połączenia.");
+    disconnected = true;
+  };
   es.addEventListener("notify", function (ev) {
     var d = JSON.parse(ev.data);
     setUnread(d.unread);
