@@ -22,14 +22,39 @@
   var delaySelect = document.querySelector("[data-delay] select");
   if (delaySelect) delaySelect.addEventListener("change", updateKind);
   updateKind();
-  document.querySelectorAll("form[data-single-submit]").forEach(function (form) {
-    var submitting = false;
-    form.addEventListener("submit", function (event) {
-      if (submitting) { event.preventDefault(); return; }
-      submitting = true;
-      setTimeout(function () { form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled = true; }); }, 0);
+  var submittingForms = new WeakSet();
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches("form[data-single-submit]")) return;
+    if (submittingForms.has(form)) { event.preventDefault(); return; }
+    submittingForms.add(form);
+    setTimeout(function () { form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled = true; }); }, 0);
+  });
+  window.addEventListener("pageshow", function () {
+    submittingForms = new WeakSet();
+    document.querySelectorAll('form[data-single-submit] button[type="submit"]').forEach(function (button) { button.disabled = false; });
+  });
+  document.querySelectorAll("form[data-mail-preview]").forEach(function (form) {
+    var select = form.querySelector('select[name="issue"]');
+    var output = form.querySelector("[data-preview-output]");
+    var attach = form.querySelector("[data-attach]");
+    var fallback = form.querySelector("[data-preview-fallback]");
+    if (fallback) fallback.hidden = true;
+    var version = 0;
+    attach.disabled = true;
+    select.addEventListener("change", function () {
+      var current = ++version;
+      attach.disabled = true;
+      output.textContent = select.value ? "Ładowanie podglądu…" : "Wybierz sprawę.";
+      if (!select.value) return;
+      fetch(form.dataset.mailPreview + "?issue=" + encodeURIComponent(select.value), {credentials:"same-origin"})
+        .then(function (response) { if (!response.ok || response.redirected) throw new Error("preview"); return response.json(); })
+        .then(function (data) {
+          if (current !== version) return;
+          output.textContent = "Sprawa #" + data.issue + ": " + data.title + ". Autor: " + data.author + ". Powiadomionych obserwujących: " + data.recipients + ". " + (data.closed ? "Sprawa jest zamknięta. " : "") + "Podgląd odpowiedzi: " + data.entry_preview;
+          attach.disabled = false;
+        }).catch(function () { if (current === version) { output.textContent = "Nie udało się pobrać podglądu. Wybierz sprawę ponownie lub skorzystaj z odnośnika poniżej."; if (fallback) fallback.hidden = false; } });
     });
-    window.addEventListener("pageshow", function () { submitting = false; form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled = false; }); });
   });
   var summary = document.querySelector("[data-error-summary]");
   if (summary) summary.focus();
@@ -96,6 +121,39 @@
     if (btn) btn.setAttribute("aria-label", "Powiadomienia: " + n + " nowe");
   }
 
+  var refreshSerial = 0;
+  function refreshTimeline() {
+    var box = document.getElementById("timeline");
+    if (!box) return;
+    var serial = ++refreshSerial;
+    fetch(location.pathname + "?fragment=timeline", {credentials:"same-origin"})
+      .then(function (response) {
+        if (!response.ok || response.redirected) throw new Error("access");
+        return response.text();
+      }).then(function (html) {
+        if (serial !== refreshSerial) return;
+        var editing = box.contains(document.activeElement) || box.querySelector("details[open]") || Array.from(box.querySelectorAll('input:not([type="hidden"]), textarea')).some(function (input) { return input.value.trim() !== ""; });
+        if (editing) { toast("W sprawie są nowe zmiany. Zakończ edycję i odśwież stronę."); return; }
+        var y = window.scrollY, x = window.scrollX;
+        box.innerHTML = html;
+        var snapshot = box.querySelector("[data-issue-summary]");
+        var follow = document.querySelector("[data-follow-button]");
+        var support = document.querySelector("[data-support-button]");
+        if (snapshot && follow) {
+          var following = snapshot.dataset.following === "true";
+          follow.setAttribute("aria-pressed", String(following));
+          var followText = following ? "Obserwujesz" : "Obserwuj sprawę";
+          var textNode = Array.from(follow.childNodes).find(function (node) { return node.nodeType === Node.TEXT_NODE; });
+          if (textNode) textNode.nodeValue = followText;
+        }
+        if (snapshot && support) {
+          support.setAttribute("aria-pressed", snapshot.dataset.supporting);
+          support.textContent = snapshot.querySelector("[data-support-label]").textContent;
+        }
+        window.scrollTo(x, y);
+      }).catch(function () { toast("Nie udało się odświeżyć sprawy. Sprawdź dostęp i odśwież stronę."); });
+  }
+
   var es = new EventSource(stream);
   var disconnected = false;
   es.onopen = function () {
@@ -116,7 +174,7 @@
   es.addEventListener("issue", function (ev) {
     var d = JSON.parse(ev.data);
     if (issueNumber && String(d.number) === issueNumber) {
-      toast("W sprawie są nowe zmiany. Odśwież stronę, aby je zobaczyć.");
+      refreshTimeline();
     } else if (newbar) {
       newbar.hidden = false;
     }

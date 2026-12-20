@@ -2,7 +2,7 @@
 {{$d := .Data}}{{$i := .Data.Issue}}{{$slug := .Tenant.Slug}}
 <div class="stack" style="gap:10px">
 <a data-list-return href="/{{$slug}}/">← Wszystkie sprawy</a>
-<div class="row"><span class="pill {{$i.Status}}">{{$i.StatusLabel}}</span><span class="pill">{{category $i.Category}}</span>{{if eq $i.Visibility "private"}}<span class="pill">Autor, administratorzy i zarządca</span>{{end}}</div>
+<div class="row"><span class="pill {{$i.Status}}">{{$i.StatusLabel}}</span><span class="pill">{{category $i.Category}}</span>{{if eq $i.Visibility "private"}}<span class="pill">Autor i zarządca</span>{{end}}</div>
 <h1>#{{$i.Number}} {{$i.Title}}</h1>
 </div>
 <div class="issue-page">
@@ -30,22 +30,22 @@
 </div>
 <aside>
 <section class="card stack">
-<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/obserwuj">{{template "csrf" .CSRF}}<button class="btn toggle follow" type="submit" aria-pressed="{{$i.Following}}">{{template "bellicon"}}{{if $i.Following}}Obserwujesz{{else}}Obserwuj sprawę{{end}}</button></form>
-{{if and (not $d.IsAuthor) (eq $i.Visibility "all")}}<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/popieram">{{template "csrf" .CSRF}}<button class="btn toggle support" type="submit" aria-pressed="{{$i.Supporting}}">Mnie też dotyczy · {{plural $i.Supporters "lokal" "lokale" "lokali"}}</button></form>{{end}}
-{{if eq $i.Visibility "all"}}<p class="muted">Obserwuje {{plural $d.Followers "osoba" "osoby" "osób"}}. Liczba lokali trafia do kolejnych wiadomości do zarządcy.</p>{{else}}<p class="muted">Obserwowanie steruje powiadomieniami. Dostęp do prywatnej sprawy mają także administratorzy.</p>{{end}}
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/obserwuj">{{template "csrf" .CSRF}}<button class="btn toggle follow" data-follow-button type="submit" aria-pressed="{{$i.Following}}">{{template "bellicon"}}{{if $i.Following}}Obserwujesz{{else}}Obserwuj sprawę{{end}}</button></form>
+{{if and (not $d.IsAuthor) (eq $i.Visibility "all")}}<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/popieram">{{template "csrf" .CSRF}}<button class="btn toggle support" data-support-button type="submit" aria-pressed="{{$i.Supporting}}">Mnie też dotyczy · {{plural $i.Supporters "lokal" "lokale" "lokali"}}</button></form>{{end}}
+{{if eq $i.Visibility "all"}}<p class="muted">Obserwuje {{plural $d.Followers "osoba" "osoby" "osób"}}. Obserwowanie steruje powiadomieniami. „Mnie też dotyczy” określa zasięg sprawy, a poparcie dotyczy konkretnej wiadomości.</p>{{else}}<p class="muted">Obserwowanie steruje powiadomieniami. Prywatną sprawę w aplikacji widzi autor; zarządca dostaje wiadomość e-mailem.</p>{{end}}
 </section>
 <section class="card stack">
 <h2 style="font-size:17px">Szczegóły</h2>
 <dl class="dl">
 <dt>Autor</dt><dd>{{$i.Author.ShortName}}{{if $i.AuthorUnit}} · lok. {{$i.AuthorUnit}}{{end}}</dd>
 <dt>Założona</dt><dd>{{human $i.CreatedAt}}</dd>
-<dt>Widoczność</dt><dd>{{if eq $i.Visibility "all"}}Wszyscy mieszkańcy{{else}}Autor, administratorzy i zarządca{{end}}</dd>
+<dt>Widoczność</dt><dd>{{if eq $i.Visibility "all"}}Wszyscy mieszkańcy{{else}}Autor i zarządca{{end}}</dd>
 </dl>
 {{if or $d.IsAuthor .Admin}}
 {{if eq $i.Status "closed"}}
 <form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/status">{{template "csrf" .CSRF}}<input type="hidden" name="status" value="open"><button class="btn toggle" type="submit">Otwórz ponownie</button></form>
 {{else}}
-<details><summary class="btn toggle">Zamknij sprawę</summary><div class="notice stack"><p>Zamknięcie sprawy nie anuluje oczekujących wiadomości. Mogą zostać wysłane; wycofaj je osobno przed zamknięciem.</p><form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/status">{{template "csrf" .CSRF}}<input type="hidden" name="status" value="closed"><button class="btn danger" type="submit">Potwierdź zamknięcie</button></form></div></details>
+<details><summary class="btn toggle">Zamknij sprawę</summary><div class="notice stack"><p>{{if $d.PendingCount}}Oczekujące wysyłki: {{$d.PendingCount}}. Potwierdzenie zamknie sprawę i anuluje wysyłki, których nie przekazano jeszcze do serwera pocztowego.{{else}}Potwierdź zamknięcie sprawy.{{end}}</p>{{if $d.InFlightCount}}<p>W trakcie przekazywania do serwera pocztowego: {{$d.InFlightCount}}. Tej wysyłki nie można cofnąć; jej wynik pojawi się w historii.</p>{{end}}<p>Możesz zamknąć to okno bez zmian.</p><form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/status">{{template "csrf" .CSRF}}<input type="hidden" name="status" value="closed">{{if $d.PendingCount}}<input type="hidden" name="cancel_pending" value="1">{{end}}<button class="btn danger" type="submit">Potwierdź zamknięcie</button></form></div></details>
 {{end}}
 {{end}}
 </section>
@@ -55,6 +55,7 @@
 
 {{define "timeline"}}
 {{$slug := .Tenant.Slug}}{{$n := .Data.Issue.Number}}{{$me := .User.ID}}{{$admin := .Admin}}{{$csrf := .CSRF}}
+<span hidden data-issue-summary data-following="{{.Data.Issue.Following}}" data-supporting="{{.Data.Issue.Supporting}}"><span data-support-label>Mnie też dotyczy · {{plural .Data.Issue.Supporters "lokal" "lokale" "lokali"}}</span></span>
 {{range .Data.Entries}}
 {{if eq .Kind "status"}}
 <p class="entry status" id="wpis-{{.ID}}" data-entry="{{.ID}}">{{.AuthorLabel}} {{.Body}} · {{human .CreatedAt}}</p>
@@ -64,21 +65,30 @@
 {{if eq .Kind "to_manager"}}
 {{if eq .State "scheduled"}}<span class="tag plan">Zaplanowana · wyjdzie {{sendTime .SendAt}}, jeśli wysyłka będzie możliwa</span>
 {{else if eq .State "cancelled"}}<span class="tag">Wycofana, nie wysłano</span>
-{{else if eq .State "queued"}}<span class="tag plan">W kolejce do wysłania</span>{{else if eq .State "retrying"}}<span class="tag plan">Wysyłka nie powiodła się · ponawianie</span>{{else if eq .State "failed"}}<span class="tag">Wysyłka nie powiodła się · skontaktuj się z administratorem</span>{{else if eq .State "sent"}}<span class="tag">Przekazano do obsługi wysyłki{{if not .SentAt.IsZero}} · {{human .SentAt}}{{end}} · brak potwierdzenia dostarczenia</span>{{else}}<span class="tag">Brak potwierdzenia wysyłki · sprawdź u administratora</span>{{end}}
+{{else if eq .State "queued"}}<span class="tag plan">{{if .InFlight}}Wysyłanie do serwera pocztowego{{else}}W kolejce do wysłania{{end}}</span>
+{{else if eq .State "retrying"}}<span class="tag plan">Ponawianie wysyłki{{if not .NextAttemptAt.IsZero}} · kolejna próba {{human .NextAttemptAt}}{{end}}</span>
+{{else if eq .State "failed"}}<span class="tag">{{if .NeedsVerification}}Do sprawdzenia: wynik wysyłki niepewny{{else}}Wysyłka nie powiodła się{{end}}</span>
+{{else if eq .State "sent"}}<span class="tag out">{{if eq .Delivery "smtp"}}Przyjęta przez serwer pocztowy{{else if eq .Delivery "simulated"}}Symulacja: nic nie wysłano{{else if eq .Delivery "manual"}}Dostarczenie potwierdzone ręcznie{{else}}Brak danych o wysyłce{{end}}{{if and (ne .Delivery "unknown") (not .SentAt.IsZero)}} · {{human .SentAt}}{{end}}</span>
+{{else}}<span class="tag">Brak potwierdzenia wysyłki</span>{{end}}
 {{else if eq .Kind "manager_reply"}}<span class="tag in">Odpowiedź e-mailem</span>{{else}}<span class="tag">{{if eq $.Data.Issue.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</span>{{end}}
 <span class="when">{{human .CreatedAt}}</span></div>
 <div class="body">{{paragraphs .Body}}</div>
+{{if eq .Kind "to_manager"}}{{if .FailureLabel}}<p class="notice">{{.FailureLabel}}</p>{{end}}{{end}}
 {{if eq .Kind "to_manager"}}{{if ne .State "cancelled"}}
 <div class="reactions">
-{{if eq $.Data.Issue.Visibility "all"}}<p class="muted">Popiera {{plural .Support "lokal" "lokale" "lokali"}}{{if .Object}} · sprzeciw: {{plural .Object "lokal" "lokale" "lokali"}}{{end}}</p>
+{{if eq $.Data.Issue.Visibility "all"}}<p class="muted">{{if .Frozen}}W chwili przekazania do wysyłki: {{end}}Sprawa dotyczy {{plural .Affected "lokalu" "lokali" "lokali"}}. Popiera {{plural .Support "lokal" "lokale" "lokali"}}{{if .Object}} · sprzeciw: {{plural .Object "lokal" "lokale" "lokali"}}{{end}}{{if .Conflict}} · rozbieżne głosy: {{plural .Conflict "lokal" "lokale" "lokali"}}{{end}} (ta wiadomość).</p>
 {{if .Objections}}<ul class="objections">{{range .Objections}}<li><b>{{.Label}}</b>{{if .Reason}}: {{.Reason}}{{else}} zgłasza sprzeciw{{end}}</li>{{end}}</ul>{{end}}{{end}}
-{{if eq .State "scheduled"}}
 {{if or (eq .AuthorID $me) $admin}}
+{{if and (not $.Data.Closed) (eq .State "failed") (not .InFlight)}}
+{{if .CanRetry}}<form data-single-submit method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/ponow">{{template "csrf" $csrf}}<button class="btn" type="submit">Ponów wysyłkę</button></form>{{end}}
+{{if .NeedsVerification}}<details><summary class="btn">Sprawdź wynik wysyłki</summary><div class="notice stack"><p>Najpierw sprawdź u zarządcy, czy otrzymał wiadomość. Ponowienie może spowodować duplikat.</p><form data-single-submit method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/ponow" class="row">{{template "csrf" $csrf}}<input type="hidden" name="confirm" value="1"><button class="btn" name="action" value="mark_sent" type="submit">Potwierdzam dostarczenie</button><button class="btn danger" name="action" value="resend" type="submit">Sprawdzono: wyślij ponownie</button></form></div></details>{{end}}{{end}}
+{{if and (or .Pending (eq .State "failed")) (not .InFlight)}}
 <div class="row">
-{{if ne $.Data.Issue.Status "closed"}}<form data-single-submit method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wyslij">{{template "csrf" $csrf}}<button class="btn primary" type="submit">Wyślij teraz</button></form>{{end}}
+{{if and (ne $.Data.Issue.Status "closed") (eq .State "scheduled")}}<form data-single-submit method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wyslij">{{template "csrf" $csrf}}<button class="btn primary" type="submit">Wyślij teraz</button></form>{{end}}
 <form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wycofaj">{{template "csrf" $csrf}}<button class="btn danger" type="submit">Wycofaj</button></form>
 </div>
-{{end}}
+{{end}}{{end}}
+{{if eq .State "scheduled"}}
 {{if and (ne .AuthorID $me) (eq $.Data.Issue.Visibility "all")}}
 <div class="row" style="align-items:flex-start">
 <form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/reakcja">{{template "csrf" $csrf}}
@@ -90,7 +100,7 @@
 {{else}}<input type="hidden" name="kind" value="object"><label class="sr-only" for="reason-{{.ID}}">Powód sprzeciwu</label><input id="reason-{{.ID}}" name="reason" maxlength="500" placeholder="Powód sprzeciwu (opcjonalnie)" style="flex:1 1 200px;width:auto"><button class="btn" type="submit">Zgłoś sprzeciw</button>{{end}}
 </form>
 </div>
-<p class="hint">Poparcie doliczy Twój lokal do wiadomości. Sprzeciw zobaczą autor i sąsiedzi; zarządca go nie dostaje.</p>
+<p class="hint">Poparcie dotyczy tej wiadomości. „Mnie też dotyczy” jest osobną deklaracją. Sprzeciw widzą autor i sąsiedzi; zarządca go nie dostaje.</p>
 {{end}}
 {{end}}
 </div>

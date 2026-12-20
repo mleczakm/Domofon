@@ -22,17 +22,17 @@
 <section class="stack">
 <h2>Nieprzypisane e-maile{{if .Data.Unmatched}} · {{len .Data.Unmatched}}{{end}}</h2>
 {{range .Data.Unmatched}}
+{{$mailID := .ID}}
 <article class="card stack">
 <div class="row"><b>{{.From}}</b><span class="muted" style="margin-left:auto">{{human .ReceivedAt}}</span></div>
-<div><b>Temat:</b> {{.Subject}}</div>
-<p class="notice">{{.Note}}</p>
-<div>{{paragraphs (excerpt .Body 1200)}}</div>
-<form method="post" action="/{{$slug}}/admin/poczta/{{.ID}}" class="row">{{template "csrf" $csrf}}
-<label for="issue-{{.ID}}">Przypnij do sprawy</label>
-<select id="issue-{{.ID}}" name="issue" required style="width:auto;min-width:0;max-width:100%"><option value="">Wybierz sprawę</option>{{range $d.Open}}<option value="{{.Number}}">#{{.Number}} {{excerpt .Title 60}}</option>{{end}}</select>
-<button class="btn primary" type="submit" name="action" value="attach">Przypnij i powiadom</button>
-<button class="btn" type="submit" name="action" value="ignore" formnovalidate>Pomiń</button>
-</form>
+{{if .Restricted}}<p class="notice">Korespondencja może dotyczyć prywatnej sprawy. Treść i temat nie są dostępne w panelu.</p><form method="post" action="/{{$slug}}/admin/poczta/{{.ID}}">{{template "csrf" $csrf}}<button class="btn" type="submit" name="action" value="ignore">Pomiń</button></form>
+{{else}}<div><b>Temat:</b> {{.Subject}}</div>
+<p class="notice">{{.Note}}</p><div>{{paragraphs (excerpt .Body 1200)}}</div>
+<form method="post" action="/{{$slug}}/admin/poczta/{{.ID}}" class="stack" data-mail-preview="/{{$slug}}/admin/poczta/{{.ID}}/podglad">{{template "csrf" $csrf}}
+<label for="issue-{{.ID}}">Przypnij do sprawy</label><select id="issue-{{.ID}}" name="issue" required><option value="">Wybierz sprawę</option>{{range $d.Open}}{{if ne .Visibility "private"}}<option value="{{.Number}}">#{{.Number}} {{excerpt .Title 60}}</option>{{end}}{{end}}</select>
+<div data-preview-output role="status" aria-live="polite"></div><details data-preview-fallback><summary>Podgląd spraw i liczby odbiorców</summary><p>Otwórz podgląd wybranej sprawy przed przypięciem. Dane podglądu zostaną pokazane w formacie JSON.</p><ul>{{range $d.Open}}{{if ne .Visibility "private"}}<li><a href="/{{$slug}}/admin/poczta/{{$mailID}}/podglad?issue={{.Number}}" target="_blank" rel="noopener">Podgląd #{{.Number}} {{excerpt .Title 60}}</a></li>{{end}}{{end}}</ul></details>
+<div class="row"><button class="btn primary" type="submit" name="action" value="attach" data-attach>Przypnij i powiadom</button><button class="btn" type="submit" name="action" value="ignore" formnovalidate>Pomiń</button></div>
+</form>{{end}}
 </article>
 {{else}}<p class="card muted">Wszystkie odpowiedzi zarządcy trafiły do spraw.</p>{{end}}
 </section>

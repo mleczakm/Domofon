@@ -15,3 +15,14 @@ with sqlite3.connect(sys.argv[1]) as db:
                    (tenant, start + i + 1, user, title, 'inne', 'all', 'waiting', stamp, stamp))
     db.executemany('INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                    [(tenant, issue_id, 'comment', user, 'Jan K.', f'Długi wpis testowy {i:03d}: ' + 'tekst' * 50, 'done', '2024-01-01T00:00:00Z') for i in range(120)])
+    for state, delivery, failure, text in [
+        ('sent', 'smtp', '', 'Wiadomość testowa SMTP'),
+        ('sent', 'unknown', '', 'Wiadomość testowa bez danych'),
+        ('sent', 'simulated', '', 'Wiadomość testowa symulowana'),
+        ('failed', '', 'delivery_unknown', 'Wiadomość testowa niepewna'),
+        ('failed', '', 'recipient_missing', 'Wiadomość testowa bez adresata'),
+    ]:
+        db.execute("INSERT INTO entries (tenant_id,issue_id,kind,author_id,author_label,body,state,delivery,failure_code,created_at) VALUES (?,?,'to_manager',?,'Jan K.',?,?,?,?,?)", (tenant, issue_id, user, text, state, delivery, failure, '2024-01-01T00:00:00Z'))
+    for mid, subject, body, restricted in [('<ui-unmatched@test>','Test nieprzypisany','Testowa treść odpowiedzi zarządcy.',0),('<ui-restricted@test>','Ukryty temat','Ukryta treść',1)]:
+        db.execute("INSERT INTO inbound_mail (message_id,from_addr,subject,body,raw,tenant_id,status,note,received_at,restricted) VALUES (?,'zarzadca@example.com',?,?,?,?,'unmatched','Testowa weryfikacja','2024-01-01T00:00:00Z',?)", (mid, subject, body, b'From: zarzadca@example.com\r\n\r\nTest', tenant, restricted))
+    db.execute("INSERT INTO outbox (tenant_id,to_addr,from_name,subject,body,message_id,status,next_attempt_at,created_at,kind) VALUES (?,'jan@example.com','Domofon','TAJNY TEMAT HISTORYCZNY','Test','<ui-old-notice@test>','sent','2024-01-01T00:00:00Z','2024-01-01T00:00:00Z','notice')", (tenant,))
