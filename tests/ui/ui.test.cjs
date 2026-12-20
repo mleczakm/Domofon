@@ -264,6 +264,15 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.ok(await missing.getByText('Nie skonfigurowano adresu zarządcy.',{exact:false}).isVisible());
     await missing.goto(url+'/slowackiego2/sprawy/1');
     assert.ok(await missing.getByText('Nie skonfigurowano adresu zarządcy.',{exact:false}).isVisible());
+    await missing.goto(url+'/slowackiego2/sprawy/nowa');
+    await missing.locator('#title').fill('Sprawa bez adresu zarządcy');
+    await missing.locator('#body').fill('Treść zachowana mimo braku adresu zarządcy.');
+    await missing.locator('#delay').selectOption('now');
+    await missing.getByRole('button',{name:'Wyślij do zarządcy'}).click();
+    const failed=missing.locator('.entry').filter({hasText:'Treść zachowana mimo braku adresu zarządcy.'});
+    assert.ok(await failed.getByText('Wysyłka nie powiodła się').isVisible());
+    assert.ok(await failed.getByText('Wspólnota nie ma adresu zarządcy.',{exact:false}).isVisible());
+    assert.ok(await failed.getByRole('button',{name:'Ponów wysyłkę'}).isVisible());
     await missing.close();
     await t.test('U02: historyczne powiadomienie nie ujawnia prywatnej sprawy administratorowi', {todo:'B02: backend nie filtruje historycznych powiadomień i licznika według aktualnej widoczności'}, async () => {
       const history=await browser.newPage({storageState:adminState});
