@@ -6,6 +6,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/mleczakm/domofon/internal/config"
 	"github.com/mleczakm/domofon/internal/mail"
+	"github.com/mleczakm/domofon/internal/push"
 	"github.com/mleczakm/domofon/internal/store"
 )
 
@@ -41,6 +43,7 @@ type Server struct {
 	wakeDispatch chan struct{}
 	wakeJobs     chan struct{}
 
+	push      *push.Sender // nil when Web Push is off
 	tpl       *templates
 	limiter   *limiter
 	lastMail  atomic.Int64
@@ -68,6 +71,13 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) (*Server, error) 
 		startedAt:    time.Now(),
 	}
 	s.Receiver = &mail.Receiver{Store: st, Addr: s.Addr, DKIM: mail.VerifyDKIM, Log: log}
+	if cfg.WebPush {
+		pc := push.Config{Public: cfg.VAPIDPublic, Private: cfg.VAPIDPrivate, Subject: cfg.VAPIDSubject}
+		if err := pc.Valid(); err != nil {
+			return nil, fmt.Errorf("WEBPUSH_ENABLED is set but: %w", err)
+		}
+		s.push = &push.Sender{Config: pc}
+	}
 	return s, nil
 }
 
@@ -77,7 +87,7 @@ func (s *Server) MailSent(t time.Time) { s.lastMail.Store(t.Unix()) }
 // reserved slugs cannot be community names because they are routes or files.
 var reserved = map[string]bool{
 	"static": true, "healthz": true, "hooks": true, "logowanie": true, "weryfikacja": true, "wyloguj": true, "konto": true,
-	"potwierdz": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
+	"potwierdz": true, "push": true, "demo": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
 	"favicon.ico": true, "robots.txt": true, "polityka-prywatnosci": true, "regulamin": true,
 }
 
@@ -123,6 +133,8 @@ func (s *Server) Handler() http.Handler {
 	r.Get("/haslo/{token}", s.resetForm)
 	r.Post("/haslo/{token}", s.reset)
 	r.Post("/hooks/email", s.emailWebhook)
+	r.Get("/push/klucz", s.pushKey)
+	r.Get("/sw.js", s.serviceWorker)
 
 	r.Route("/{tenant}", func(r chi.Router) {
 		r.Use(s.loadTenant)
@@ -139,6 +151,9 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/sprawy/nowa", s.createIssue)
 			r.Post("/sprawy/podglad", s.previewNewIssue)
 			r.Get("/sprawy/podobne", s.similarIssues)
+			r.Get("/push", s.listPush)
+			r.Post("/push", s.registerPush)
+			r.Post("/push/usun", s.removePush)
 			r.Get("/szkice", s.listDrafts)
 			r.Get("/szkice/{scope}", s.getDraft)
 			r.Post("/szkice/{scope}", s.saveDraft)

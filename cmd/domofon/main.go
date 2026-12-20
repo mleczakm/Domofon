@@ -24,6 +24,7 @@ import (
 	"github.com/mleczakm/domofon/internal/auth"
 	"github.com/mleczakm/domofon/internal/config"
 	"github.com/mleczakm/domofon/internal/mail"
+	"github.com/mleczakm/domofon/internal/push"
 	"github.com/mleczakm/domofon/internal/store"
 	"github.com/mleczakm/domofon/internal/web"
 )
@@ -39,6 +40,14 @@ func main() {
 }
 
 func run(log *slog.Logger, args []string) error {
+	if len(args) > 0 && args[0] == "vapid-keys" { // needs neither the configuration nor the database
+		pub, priv, err := push.GenerateKeys()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", pub, priv)
+		return nil
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err

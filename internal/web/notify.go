@@ -415,12 +415,13 @@ func (s *Server) notify(ctx context.Context, e event, skip map[int64]bool) map[i
 		}
 		inApp, email := e.wants(f.Membership)
 		if inApp {
-			fresh, err := s.Store.AddNotificationOnce(ctx, e.Tenant.ID, f.User.ID, e.Issue.ID, e.Kind, text, key)
+			nid, fresh, err := s.Store.AddNotificationOnceID(ctx, e.Tenant.ID, f.User.ID, e.Issue.ID, e.Kind, text, key)
 			if err != nil {
 				s.Log.Error("notify: store", "err", err)
 				continue
 			}
 			if fresh {
+				s.queuePush(ctx, e.Tenant.ID, nid)
 				unread, _ := s.Store.UnreadCount(ctx, e.Tenant.ID, f.User.ID)
 				s.Hub.Send(e.Tenant.ID, f.User.ID, "notify", map[string]any{"text": text, "url": fmt.Sprintf("/%s/sprawy/%d", e.Tenant.Slug, e.Issue.Number), "unread": unread})
 			}
@@ -528,6 +529,8 @@ func (s *Server) runJob(ctx context.Context, j store.Job) error {
 			return err
 		}
 		s.notify(ctx, event{Kind: "manager_reply", Tenant: &t, Issue: issue, Entry: entry, Late: issue.Closed()}, nil)
+	case store.JobPush:
+		return s.sendPush(ctx, j.RefID)
 	case store.JobUnmatchedAlert:
 		in, err := s.Store.InboundByID(ctx, j.TenantID, j.RefID)
 		if err != nil {

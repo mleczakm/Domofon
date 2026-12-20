@@ -843,7 +843,9 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 	if requested == "resolved" && issue.AuthorID != u.ID {
 		// the author is asked to confirm, whether or not they follow the issue
 		text := fmt.Sprintf("Sprawa #%d %s została oznaczona jako rozwiązana. Potwierdź naprawę albo wznów sprawę.", issue.Number, issue.Title)
-		_, _ = s.Store.AddNotificationOnce(ctx, t.ID, issue.AuthorID, issue.ID, "resolved", text, "resolved:"+strconv.FormatInt(entry.ID, 10))
+		if nid, fresh, err := s.Store.AddNotificationOnceID(ctx, t.ID, issue.AuthorID, issue.ID, "resolved", text, "resolved:"+strconv.FormatInt(entry.ID, 10)); err == nil && fresh {
+			s.queuePush(ctx, t.ID, nid)
+		}
 		s.Hub.Issue(t.ID, issue)
 	}
 	if wantsJSON(r) {

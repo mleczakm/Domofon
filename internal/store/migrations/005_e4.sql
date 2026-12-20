@@ -17,3 +17,18 @@ CREATE TABLE digest_items (
 );
 CREATE UNIQUE INDEX digest_items_dedupe ON digest_items (user_id, tenant_id, dedupe_key) WHERE dedupe_key != '';
 CREATE INDEX digest_items_open ON digest_items (user_id, tenant_id) WHERE sent_at IS NULL;
+
+-- B17: Web Push devices of a person (the browser profile that agreed to notifications)
+CREATE TABLE push_subscriptions (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    endpoint    TEXT    NOT NULL UNIQUE,
+    p256dh      TEXT    NOT NULL,
+    auth        TEXT    NOT NULL,
+    user_agent  TEXT    NOT NULL DEFAULT '',
+    created_at  TEXT    NOT NULL,
+    last_ok_at  TEXT,
+    fail_count  INTEGER NOT NULL DEFAULT 0,
+    disabled_at TEXT
+);
+CREATE INDEX push_user ON push_subscriptions (user_id);

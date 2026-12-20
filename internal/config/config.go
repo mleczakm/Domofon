@@ -38,6 +38,15 @@ type Config struct {
 	SuperadminEmail string
 	SuperadminName  string
 
+	// WebPush turns on Web Push; it needs the VAPID keys (see `domofon vapid-keys`).
+	WebPush      bool
+	VAPIDPublic  string
+	VAPIDPrivate string
+	VAPIDSubject string
+
+	// Demo turns on the isolated demonstration community (B19).
+	Demo bool
+
 	// Version is reported by /healthz so a deploy can check that the new release serves traffic.
 	Version string
 
@@ -61,6 +70,11 @@ func Load() (Config, error) {
 		Version:             env("APP_VERSION", "dev"),
 		SuperadminEmail:     os.Getenv("SUPERADMIN_EMAIL"),
 		SuperadminName:      os.Getenv("SUPERADMIN_NAME"),
+		WebPush:             os.Getenv("WEBPUSH_ENABLED") == "1",
+		VAPIDPublic:         strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY")),
+		VAPIDPrivate:        strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY")),
+		VAPIDSubject:        strings.TrimSpace(os.Getenv("VAPID_SUBJECT")),
+		Demo:                os.Getenv("DEMO_ENABLED") == "1",
 	}
 	base, err := url.Parse(strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"))
 	if err != nil || base.Host == "" {

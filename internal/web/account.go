@@ -82,6 +82,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	// the browser may say which push device it is: after signing out nothing of this account may reach it
+	if ep := strings.TrimSpace(r.PostFormValue("push_endpoint")); ep != "" {
+		if u := userFrom(r.Context()); u != nil {
+			_, _ = s.Store.DeletePush(r.Context(), u.ID, ep)
+		}
+	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		_ = s.Store.DeleteSession(r.Context(), auth.HashToken(c.Value))
 	}

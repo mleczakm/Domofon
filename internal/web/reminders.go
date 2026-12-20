@@ -63,10 +63,11 @@ func (s *Server) actOnReminder(ctx context.Context, r store.Reminder) (string, e
 	days := plural(r.Threshold, "dzień roboczy", "dni robocze", "dni roboczych")
 	key := fmt.Sprintf("remind:%d:%d:%d", issue.ID, r.Anchor, r.Threshold)
 	tell := func(userID int64, text string) error {
-		fresh, err := s.Store.AddNotificationOnce(ctx, t.ID, userID, issue.ID, "reminder", text, key)
+		nid, fresh, err := s.Store.AddNotificationOnceID(ctx, t.ID, userID, issue.ID, "reminder", text, key)
 		if err != nil || !fresh {
 			return err
 		}
+		s.queuePush(ctx, t.ID, nid)
 		unread, _ := s.Store.UnreadCount(ctx, t.ID, userID)
 		s.Hub.Send(t.ID, userID, "notify", map[string]any{"text": text, "url": fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number), "unread": unread})
 		return nil

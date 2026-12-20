@@ -841,13 +841,41 @@ func (s *Store) AddNotification(ctx context.Context, tenantID, userID, issueID i
 // AddNotificationOnce stores a notice unless the user already has one with the same dedupe key
 // (an empty key never matches). It reports whether a new notice was stored.
 func (s *Store) AddNotificationOnce(ctx context.Context, tenantID, userID, issueID int64, kind, text, dedupeKey string) (bool, error) {
+	_, fresh, err := s.AddNotificationOnceID(ctx, tenantID, userID, issueID, kind, text, dedupeKey)
+	return fresh, err
+}
+
+// AddNotificationOnceID is AddNotificationOnce that also returns the id of the new notification (0 when the
+// same one already existed). An issue id of 0 means a notification that is about no issue (an announcement).
+func (s *Store) AddNotificationOnceID(ctx context.Context, tenantID, userID, issueID int64, kind, text, dedupeKey string) (id int64, fresh bool, err error) {
+	var issue any
+	if issueID > 0 {
+		issue = issueID
+	}
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO notifications (tenant_id, user_id, issue_id, kind, text, created_at, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		tenantID, userID, issueID, kind, text, s.ts(), dedupeKey)
+		tenantID, userID, issue, kind, text, s.ts(), dedupeKey)
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
 	n, _ := res.RowsAffected()
-	return n == 1, nil
+	if n != 1 {
+		return 0, false, nil
+	}
+	id, _ = res.LastInsertId()
+	return id, true, nil
+}
+
+// NotificationRef is what a push message needs to know about a notification.
+type NotificationRef struct {
+	ID, TenantID, UserID, IssueID int64
+	Kind, Text                    string
+}
+
+// NotificationByID loads a notification.
+func (s *Store) NotificationByID(ctx context.Context, id int64) (NotificationRef, error) {
+	var n NotificationRef
+	err := s.DB.QueryRowContext(ctx, `SELECT id, tenant_id, user_id, COALESCE(issue_id, 0), kind, text FROM notifications WHERE id = ?`, id).Scan(&n.ID, &n.TenantID, &n.UserID, &n.IssueID, &n.Kind, &n.Text)
+	return n, notFound(err)
 }
 
 // UnreadCount returns the number of unread notices.
