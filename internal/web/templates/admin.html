@@ -1,10 +1,10 @@
-{{define "head"}}<script src="/static/admin-info.js" defer></script><script src="/static/mail-test.js" defer></script><script src="/static/qr-generator.js" defer></script><script src="/static/invitations.js" defer></script><script src="/static/units-import.js" defer></script>{{end}}
+{{define "head"}}<script src="/static/admin-info.js" defer></script><script src="/static/mail-test.js" defer></script><script src="/static/members.js" defer></script><script src="/static/qr-generator.js" defer></script><script src="/static/invitations.js" defer></script><script src="/static/units-import.js" defer></script>{{end}}
 {{define "content"}}
 {{$slug := .Tenant.Slug}}{{$csrf := .CSRF}}{{$d := .Data}}
 <h1>Panel administratora</h1>
 {{with .Data.Confirm}}{{if .MembershipID}}<section class="card stack" role="alertdialog" aria-labelledby="confirm-title" id="potwierdzenie">
 <h2 id="confirm-title">Potwierdź działanie: {{.Name}}</h2>
-{{if .Consequences}}<ul>{{range .Consequences}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if eq .Decision "unblock"}}<ul><li>Ta osoba odzyska pełny dostęp do wspólnoty i do swoich spraw.</li><li>Jej głosy znów będą liczone w niewysłanych wiadomościach.</li></ul>{{else if or (eq .Decision "block") (eq .Decision "reject")}}<ul><li>Ta osoba straci dostęp do wspólnoty; jej otwarte strony przestaną odbierać zmiany.</li><li>Sprawy i wpisy pozostają w historii zgodnie z uprawnieniami. Głosy nie będą liczone w nowych wiadomościach.</li><li>Zaplanowane wiadomości i wiadomości w kolejce nadal mogą zostać wysłane. Sprawdź je przed potwierdzeniem.</li><li>Jeśli osoba jest administratorem, utraci możliwość zarządzania wspólnotą.</li></ul>{{else if .Consequences}}<ul>{{range .Consequences}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <form method="post" action="/{{$slug}}/admin/czlonkowie/{{.MembershipID}}" class="row">{{template "csrf" $csrf}}
 <input type="hidden" name="decision" value="{{.Decision}}"><input type="hidden" name="confirm" value="1">
 {{if .Unit}}<input type="hidden" name="unit" value="{{.Unit}}">{{end}}{{if .Role}}<input type="hidden" name="role" value="{{.Role}}">{{end}}{{if .Reason}}<input type="hidden" name="reason" value="{{.Reason}}">{{end}}
@@ -46,6 +46,7 @@
 {{else}}<p class="card muted">Wszystkie odpowiedzi zarządcy trafiły do spraw.</p>{{end}}
 </section>
 
+<section class="card stack" data-members="/{{$slug}}/admin/czlonkowie"><h2>Wyszukiwanie mieszkańców</h2><p>Znajdź konto według osoby, e-maila lub lokalu, również po zablokowaniu.</p><form class="stack" data-members-form hidden><div class="field"><label for="members-query">Osoba, e-mail lub lokal</label><input id="members-query" name="q" type="search" maxlength="100"></div><div class="field"><label for="members-status">Stan dostępu</label><select id="members-status" name="status"><option value="">Wszystkie stany</option><option value="pending">Oczekujące</option><option value="approved">Zatwierdzone</option><option value="rejected">Odrzucone</option><option value="blocked">Zablokowane</option></select></div><div class="field"><label for="members-role">Rola</label><select id="members-role" name="rola"><option value="">Wszystkie role</option><option value="owner">Właściciel</option><option value="resident">Mieszkaniec</option><option value="both">Oba</option></select></div><button class="btn" type="submit">Szukaj mieszkańców</button></form><input type="hidden" data-members-csrf value="{{$csrf}}"><div data-members-result aria-live="polite"></div><noscript><p>Wyszukiwanie i przywracanie zablokowanych kont wymaga JavaScript.</p></noscript></section>
 <section class="stack">
 <h2>Mieszkańcy · {{len .Data.Approved}}</h2>
 {{if .Data.Approved}}

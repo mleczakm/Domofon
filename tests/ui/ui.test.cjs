@@ -472,6 +472,19 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.ok(await blocking.getByText('Lokal 12 → 2',{exact:false}).isVisible());
     await blocking.getByRole('button',{name:'Potwierdzam'}).click();
     assert.ok(await blocking.locator('tr').filter({hasText:'Jan Kowalski'}).getByText('2',{exact:true}).isVisible());
+    await blocking.locator('#members-query').fill('Piotr Sowa');
+    await blocking.locator('#members-status').selectOption('blocked');
+    await blocking.getByRole('button',{name:'Szukaj mieszkańców'}).click();
+    const blockedMember=blocking.locator('[data-members-result] article').filter({hasText:'Piotr Sowa'});
+    await blockedMember.getByText('Zablokowane',{exact:false}).waitFor();
+    await blockedMember.getByRole('button',{name:'Sprawdź skutki odblokowania'}).click();
+    assert.ok(await blocking.getByRole('heading',{name:/Potwierdź działanie/}).isVisible());
+    assert.ok(await blocking.getByText('Ta osoba odzyska pełny dostęp',{exact:false}).isVisible());
+    assert.equal(await blocking.locator('#potwierdzenie').getByText(/prywatn/i).count(),0);
+    await blocking.getByRole('button',{name:'Potwierdzam'}).click();
+    await revoked.goto(url+'/slowackiego2/sprawy/1');
+    assert.ok(await revoked.locator('textarea[name=body]').isVisible());
+
     await blocking.close(); await revoked.close();
     execFileSync('python3',[path.join(__dirname,'large-fixture.py'),env.DATABASE_PATH]);
     const large=await browser.newPage({viewport:{width:320,height:844},storageState:janState});
