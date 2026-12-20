@@ -235,6 +235,19 @@ func (s *Server) allow(w http.ResponseWriter, r *http.Request, action string, bu
 }
 
 // safeNext keeps redirects on this site.
+// safeNextIn is safeNext limited to the pages of one community: "/slug" or "/slug/…".
+func safeNextIn(slug, v string) string {
+	v = safeNext(v)
+	if v == "" {
+		return ""
+	}
+	prefix := "/" + slug
+	if v == prefix || strings.HasPrefix(v, prefix+"/") || strings.HasPrefix(v, prefix+"?") {
+		return v
+	}
+	return ""
+}
+
 func safeNext(v string) string {
 	if strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "//") && !strings.HasPrefix(v, "/\\") {
 		return v

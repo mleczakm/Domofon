@@ -65,6 +65,7 @@ type Issue struct {
 	Affected     int       // flats saying "it concerns me too" (same as Supporters)
 	Pending      int       // messages to the manager not sent yet: scheduled, queued, retrying
 	Failed       int       // messages to the manager that could not be sent
+	Unread       int       // the viewer's unread notifications in this issue (list pages only)
 }
 
 // Closed reports whether the issue is closed.
@@ -209,10 +210,48 @@ func scanEntry(row interface{ Scan(...any) error }) (Entry, error) {
 
 // IssueFilter narrows the issue list.
 type IssueFilter struct {
-	Tab    string // all, scheduled, following, mine, waiting, closed
-	Query  string
-	Viewer int64
-	Admin  bool // ignored: administrators do not see private issues of others
+	Tab      string // all, scheduled, following, mine, waiting, closed
+	Query    string
+	Category string // empty: every category
+	Sort     string // activity (default), waiting, affected
+	Page     int    // from 1
+	PerPage  int    // 0: PageSize
+	Viewer   int64
+	Admin    bool // ignored: administrators do not see private issues of others
+}
+
+// PageSize is the number of issues on one page of the list.
+const PageSize = 25
+
+// IssuePage is one page of the list with the totals needed to draw the pager.
+type IssuePage struct {
+	Issues        []Issue
+	Total         int
+	Page, Pages   int
+	PerPage       int
+	ClosedMatches int // searching open issues: how many closed ones match too
+}
+
+// SortKeys are the accepted values of IssueFilter.Sort.
+var SortKeys = []string{"activity", "waiting", "affected"}
+
+// ParseNumberQuery recognises "24" and "#24". hash tells that "#" was used: then only the number matches.
+func ParseNumberQuery(q string) (n int64, hash, ok bool) {
+	q = strings.TrimSpace(q)
+	hash = strings.HasPrefix(q, "#")
+	digits := strings.TrimPrefix(q, "#")
+	if digits == "" || len(digits) > 9 {
+		return 0, false, false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return 0, false, false
+		}
+	}
+	for _, r := range digits {
+		n = n*10 + int64(r-'0')
+	}
+	return n, hash, true
 }
 
 // CreateIssue adds an issue whose first message to the manager goes out at sendAt; the author follows and supports it.
@@ -305,11 +344,20 @@ func (s *Store) IssueByNumber(ctx context.Context, tenantID, number int64) (Issu
 	return scanIssue(s.DB.QueryRowContext(ctx, issueSelect+` WHERE i.tenant_id = ? AND i.number = ?`, 0, 0, tenantID, number))
 }
 
-// Issues lists issues of a community.
+// Issues lists issues of a community (first page of the default list, for the admin panel and mail matching).
 func (s *Store) Issues(ctx context.Context, tenantID int64, f IssueFilter) ([]Issue, error) {
-	q := issueSelect + ` WHERE i.tenant_id = ?` + visible
-	args := []any{f.Viewer, f.Viewer, tenantID, f.Viewer}
-	switch f.Tab {
+	f.Page, f.PerPage = 1, 200
+	p, err := s.IssuePage(ctx, tenantID, f)
+	return p.Issues, err
+}
+
+const affectedExpr = `(SELECT COUNT(DISTINCT mm.unit) FROM supporters sp JOIN memberships mm ON mm.user_id = sp.user_id AND mm.tenant_id = i.tenant_id AND mm.status = 'approved' WHERE sp.issue_id = i.id)`
+
+// issueWhere builds the filter shared by the page and its count. withTab is false to count matches in other tabs.
+func issueWhere(tenantID int64, f IssueFilter, tab string) (string, []any) {
+	q := ` WHERE i.tenant_id = ?` + visible
+	args := []any{tenantID, f.Viewer}
+	switch tab {
 	case "following":
 		q += ` AND EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.issue_id = i.id AND sb.user_id = ? AND sb.active = 1)`
 		args = append(args, f.Viewer)
@@ -325,26 +373,122 @@ func (s *Store) Issues(ctx context.Context, tenantID int64, f IssueFilter) ([]Is
 	default:
 		q += ` AND i.status != 'closed'`
 	}
-	if qs := strings.TrimSpace(f.Query); qs != "" {
-		q += ` AND (i.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM entries e WHERE e.issue_id = i.id AND e.body LIKE ? ESCAPE '\'))`
-		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(qs) + "%"
-		args = append(args, like, like)
+	if ValidCategory(f.Category) {
+		q += ` AND i.category = ?`
+		args = append(args, f.Category)
 	}
-	q += ` ORDER BY i.last_activity_at DESC LIMIT 200`
-	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if qs := strings.TrimSpace(f.Query); qs != "" {
+		text := ` (i.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM entries e WHERE e.issue_id = i.id AND e.body LIKE ? ESCAPE '\'))`
+		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(qs) + "%"
+		if n, hash, ok := ParseNumberQuery(qs); ok {
+			if hash {
+				q += ` AND i.number = ?`
+				args = append(args, n)
+			} else {
+				q += ` AND (i.number = ? OR` + text + `)`
+				args = append(args, n, like, like)
+			}
+		} else {
+			q += ` AND` + text
+			args = append(args, like, like)
+		}
+	}
+	return q, args
+}
+
+// IssuePage lists one page of issues in a stable order: the sort key, then the newest number first.
+// Searching by number puts that issue first.
+func (s *Store) IssuePage(ctx context.Context, tenantID int64, f IssueFilter) (IssuePage, error) {
+	per := f.PerPage
+	if per <= 0 {
+		per = PageSize
+	}
+	where, wargs := issueWhere(tenantID, f, f.Tab)
+	out := IssuePage{PerPage: per}
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM issues i`+where, wargs...).Scan(&out.Total); err != nil {
+		return out, err
+	}
+	out.Pages = (out.Total + per - 1) / per
+	if out.Pages < 1 {
+		out.Pages = 1
+	}
+	out.Page = f.Page
+	if out.Page < 1 {
+		out.Page = 1
+	}
+	if out.Page > out.Pages {
+		out.Page = out.Pages
+	}
+	if strings.TrimSpace(f.Query) != "" && (f.Tab == "" || f.Tab == "all") {
+		w2, a2 := issueWhere(tenantID, f, "closed")
+		if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM issues i`+w2, a2...).Scan(&out.ClosedMatches); err != nil {
+			return out, err
+		}
+	}
+
+	order := ` ORDER BY `
+	var oargs []any
+	if n, _, ok := ParseNumberQuery(f.Query); ok {
+		order += `(i.number = ?) DESC, `
+		oargs = append(oargs, n)
+	}
+	switch f.Sort {
+	case "waiting":
+		order += `(i.status = 'waiting') DESC, CASE WHEN i.status = 'waiting' THEN COALESCE((SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' ORDER BY e.id DESC LIMIT 1), i.created_at) END ASC, i.last_activity_at DESC, `
+	case "affected":
+		order += affectedExpr + ` DESC, i.last_activity_at DESC, `
+	default:
+		order += `i.last_activity_at DESC, `
+	}
+	order += `i.number DESC LIMIT ? OFFSET ?`
+
+	// issueSelect has two leading placeholders (following, supporting) for the viewer.
+	args := append([]any{f.Viewer, f.Viewer}, wargs...)
+	args = append(args, oargs...)
+	args = append(args, per, (out.Page-1)*per)
+	rows, err := s.DB.QueryContext(ctx, issueSelect+where+order, args...)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	defer rows.Close()
-	var out []Issue
 	for rows.Next() {
 		i, err := scanIssue(rows)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
-		out = append(out, i)
+		out.Issues = append(out.Issues, i)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	rows.Close()
+	return out, s.fillUnread(ctx, tenantID, f.Viewer, out.Issues)
+}
+
+// fillUnread sets Issue.Unread from the viewer's unread notifications.
+func (s *Store) fillUnread(ctx context.Context, tenantID, viewer int64, list []Issue) error {
+	if len(list) == 0 || viewer == 0 {
+		return nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT issue_id, COUNT(*) FROM notifications
+		WHERE tenant_id = ? AND user_id = ? AND read_at IS NULL AND issue_id IS NOT NULL GROUP BY issue_id`, tenantID, viewer)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	unread := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return err
+		}
+		unread[id] = n
+	}
+	for i := range list {
+		list[i].Unread = unread[list[i].ID]
+	}
+	return rows.Err()
 }
 
 // IssueCounts returns the number of issues per list tab for the viewer.

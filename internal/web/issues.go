@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,17 +81,53 @@ func formDelay(r *http.Request, def string) string {
 }
 
 type listData struct {
-	Issues []store.Issue
-	Tab    string
-	Query  string
-	Counts map[string]int
-	Tabs   []struct{ Key, Label string }
+	Issues     []store.Issue
+	Tab        string
+	Query      string
+	Category   string
+	Sort       string
+	Counts     map[string]int
+	Tabs       []struct{ Key, Label string }
+	Categories []struct{ Key, Label string }
+
+	Page, Pages, PerPage int
+	Total                int
+	Unread               int // unread notifications of the user in this community
+	ClosedMatches        int
+	PrevURL, NextURL     string
+	Self                 string // this list with its parameters, for "dalej"
+}
+
+// listURL builds the list address with the parameters that differ from the defaults.
+func listURL(slug, tab, q, category, sort string, page int) string {
+	v := url.Values{}
+	if tab != "" && tab != "all" {
+		v.Set("widok", tab)
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if category != "" {
+		v.Set("kategoria", category)
+	}
+	if sort != "" && sort != "activity" {
+		v.Set("sort", sort)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	out := "/" + slug + "/"
+	if enc := v.Encode(); enc != "" {
+		out += "?" + enc
+	}
+	return out
 }
 
 func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
-	tab := r.URL.Query().Get("widok")
+	qv := r.URL.Query()
+	tab := qv.Get("widok")
 	valid := false
 	for _, x := range tabs {
 		valid = valid || x.Key == tab
@@ -97,8 +135,21 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		tab = "all"
 	}
-	f := store.IssueFilter{Tab: tab, Query: r.URL.Query().Get("q"), Viewer: u.ID, Admin: isAdmin(ctx)}
-	issues, err := s.Store.Issues(ctx, t.ID, f)
+	sortKey := qv.Get("sort")
+	if !slices.Contains(store.SortKeys, sortKey) {
+		sortKey = "activity"
+	}
+	category := qv.Get("kategoria")
+	if !store.ValidCategory(category) {
+		category = ""
+	}
+	query := strings.TrimSpace(qv.Get("q"))
+	if n := []rune(query); len(n) > 100 {
+		query = string(n[:100])
+	}
+	page, _ := strconv.Atoi(qv.Get("page"))
+	f := store.IssueFilter{Tab: tab, Query: query, Category: category, Sort: sortKey, Page: page, Viewer: u.ID}
+	pg, err := s.Store.IssuePage(ctx, t.ID, f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -108,7 +159,17 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	v := s.view(w, r, "Sprawy – "+t.Name, listData{Issues: issues, Tab: tab, Query: f.Query, Counts: counts, Tabs: tabs})
+	unread, _ := s.Store.UnreadCount(ctx, t.ID, u.ID)
+	d := listData{Issues: pg.Issues, Tab: tab, Query: query, Category: category, Sort: sortKey, Counts: counts, Tabs: tabs, Categories: store.Categories,
+		Page: pg.Page, Pages: pg.Pages, PerPage: pg.PerPage, Total: pg.Total, Unread: unread, ClosedMatches: pg.ClosedMatches,
+		Self: listURL(t.Slug, tab, query, category, sortKey, pg.Page)}
+	if pg.Page > 1 {
+		d.PrevURL = listURL(t.Slug, tab, query, category, sortKey, pg.Page-1)
+	}
+	if pg.Page < pg.Pages {
+		d.NextURL = listURL(t.Slug, tab, query, category, sortKey, pg.Page+1)
+	}
+	v := s.view(w, r, "Sprawy – "+t.Name, d)
 	v.Nav = "issues"
 	s.render(w, r, http.StatusOK, "issues.html", v)
 }
@@ -201,6 +262,8 @@ type issueData struct {
 	Manager   string
 	Followers int
 
+	Back string // the list the user came from ("dalej"), only inside this community, else ""
+
 	Closed        bool // no new messages; reopen first
 	PendingCount  int  // messages to the manager that wait to go out (scheduled, queued, retrying)
 	InFlightCount int  // of them, being handed to the mail server right now
@@ -231,6 +294,7 @@ func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelay}
 	d.CanWrite = (d.IsAuthor || isAdmin(ctx)) && !issue.Closed()
 	d.Closed = issue.Closed()
+	d.Back = safeNextIn(t.Slug, r.URL.Query().Get("dalej"))
 	for _, e := range entries {
 		if e.Kind != "to_manager" {
 			continue
@@ -600,11 +664,12 @@ func wantsJSON(r *http.Request) bool {
 
 // backTo returns to the page the form was on (list or issue).
 func (s *Server) backTo(w http.ResponseWriter, r *http.Request, issue store.Issue) {
-	if next := safeNext(r.PostFormValue("dalej")); next != "" {
+	slug := tenantFrom(r.Context()).Slug
+	if next := safeNextIn(slug, r.PostFormValue("dalej")); next != "" {
 		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", tenantFrom(r.Context()).Slug, issue.Number), http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", slug, issue.Number), http.StatusSeeOther)
 }
 
 func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
