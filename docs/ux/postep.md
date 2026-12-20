@@ -55,3 +55,9 @@ Aktualnie dostępne są także: U10 historia i edycja lokalu/roli z potwierdzeni
 ### Ostatnia weryfikacja
 
 Na stanie interfejsu `0066af2`: `go test -race -count=1 ./...`, `go vet ./...`, testy Workera i `git diff --check` przeszły. `npm test --prefix tests/ui`: dwa testy przechodzą, jeden wykonywany TODO U14 nie przechodzi asercji (`can_nudge=true` bez potwierdzenia SMTP); kod wyjścia test runnera dla TODO wynosi 0 i nie oznacza odbioru tego scenariusza. Przeglądarka przetestowała też zaproszenie (utworzenie, walidacja bez JS, unieważnienie), import z błędnym wierszem, stan gotowości, diagnostykę, statystyki i eksport danych. `f4355ee` dokumentuje ryzyko globalnej podmiany tekstu w anonimizacji B23; tej operacji nie wystawiono w UI. Zewnętrznych usług Formspree i push nie testowano przez rzeczywistą wysyłkę. Przed kolejnymi zmianami ponownie sprawdzić oznaczone poprawki backendu.
+
+## Kolejne wznowienie — lokalny interfejs U18–U21
+
+Brak nowych `codex/domofon-ready-*-fix*`; backend nadal na `7047124`, a `e5-fix1` był już scalony. Dodano lokalny kod QR i wydruk ogólnego zaproszenia (test rzeczywistego odczytu), test poczty z potwierdzeniem i czytelnym stanem symulacji, dostępny z menu widok ogłoszeń oraz porównanie statystyk z poprzednim okresem. Dokładne ograniczenia i następne kroki są w `e4.md` i `e5.md`.
+
+Dodatkowe blokady backendu: B18 powinno odrzucać potwierdzenie zmiany najemcy po zmianie listy dotkniętych osób; B20 powinno obsłużyć odnośniki HTML z powiadomień i zachować możliwość pracy bez JS; B21 nie powinno zwracać administratorowi liczby prywatnych spraw ani liczebności chronionych grup w JSON/CSV. B14 oraz ryzyko globalnej podmiany tekstu w B23 pozostają otwarte. Nie udostępniono działań zmiany najemcy ani anonimizacji przed usunięciem tych ryzyk.
