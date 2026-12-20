@@ -613,3 +613,16 @@ func (s *Server) notifyAdminsNewMember(ctx context.Context, t *store.Tenant, u s
 		}
 	}
 }
+
+// MailFrame tells the sender which community a message comes from, for the common header and footer of
+// every e-mail.
+func (s *Server) MailFrame(ctx context.Context, m store.OutMail) mail.Frame {
+	if m.TenantID <= 0 {
+		return mail.Frame{}
+	}
+	t, err := s.Store.TenantByID(ctx, m.TenantID)
+	if err != nil {
+		return mail.Frame{}
+	}
+	return mail.Frame{Community: t.Name, CommunityURL: strings.TrimSuffix(s.Cfg.BaseURL.String(), "/") + "/" + t.Slug + "/"}
+}

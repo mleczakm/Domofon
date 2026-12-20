@@ -68,7 +68,7 @@
 {{end}}
 </main>
 {{block "footer" .}}
-<footer class="foot"><div class="wrap"><span>© {{year}} Domofon</span>{{if .Tenant}}<span>{{.Tenant.Name}}{{if .Tenant.Address}}, {{.Tenant.Address}}{{end}}</span>{{end}}<a href="/polityka-prywatnosci">Polityka prywatności</a><a href="https://github.com/mleczakm/Domofon">Kod źródłowy</a></div></footer>
+<footer class="foot"><div class="wrap"><span>© {{year}} Domofon</span>{{if .Tenant}}<span>{{.Tenant.Name}}{{if .Tenant.Address}}, {{.Tenant.Address}}{{end}}</span>{{end}}<a href="/polityka-prywatnosci">Polityka prywatności</a><a href="https://github.com/mleczakm/Domofon">Kod źródłowy</a><span class="credit">Aplikacja autorstwa <a href="https://mleczakm.github.io">Michała Mleczki.pl</a></span></div></footer>
 {{end}}
 {{if and .Tenant .User}}{{if or .Admin (and .Member .Member.Approved)}}
 <nav class="tabbar" aria-label="Szybka nawigacja">
