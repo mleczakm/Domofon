@@ -66,25 +66,19 @@ type Issue struct {
 	Pending      int       // messages to the manager not sent yet: scheduled, queued, retrying
 	Failed       int       // messages to the manager that could not be sent
 	Unread       int       // the viewer's unread notifications in this issue (list pages only)
+
+	DeclaredOn     time.Time // date by which the manager declared to act; zero when none
+	ResolutionNote string
+	ResolvedAt     time.Time
+	ReopenedCount  int
+	Location       string
 }
 
 // Closed reports whether the issue is closed.
 func (i Issue) Closed() bool { return i.Status == "closed" }
 
 // StatusLabel is the Polish label of the status.
-func (i Issue) StatusLabel() string {
-	switch i.Status {
-	case "scheduled":
-		return "Zaplanowana"
-	case "waiting":
-		return "Czeka na odpowiedź"
-	case "answered":
-		return "Zarządca odpowiedział"
-	case "closed":
-		return "Zamknięta"
-	}
-	return i.Status
-}
+func (i Issue) StatusLabel() string { return StatusLabelFor(i.Status) }
 
 // Entry is one item on an issue's timeline.
 type Entry struct {
@@ -256,6 +250,19 @@ func ParseNumberQuery(q string) (n int64, hash, ok bool) {
 
 // CreateIssue adds an issue whose first message to the manager goes out at sendAt; the author follows and supports it.
 func (s *Store) CreateIssue(ctx context.Context, tenantID int64, author User, title, category, visibility, body string, sendAt time.Time) (Issue, Entry, error) {
+	return s.CreateIssueWith(ctx, tenantID, author, NewIssue{Title: title, Category: category, Visibility: visibility, Body: body, SendAt: sendAt})
+}
+
+// NewIssue is the data of a new issue and its first message to the manager.
+type NewIssue struct {
+	Title, Category, Visibility, Body string
+	Location                          string // optional, up to 100 characters
+	SendAt                            time.Time
+}
+
+// CreateIssueWith adds an issue with its first message; the author follows and supports it.
+func (s *Store) CreateIssueWith(ctx context.Context, tenantID int64, author User, n NewIssue) (Issue, Entry, error) {
+	title, category, visibility, body, sendAt := n.Title, n.Category, n.Visibility, n.Body, n.SendAt
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Issue{}, Entry{}, err
@@ -266,12 +273,16 @@ func (s *Store) CreateIssue(ctx context.Context, tenantID int64, author User, ti
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE tenant_id = ?`, tenantID).Scan(&number); err != nil {
 		return Issue{}, Entry{}, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO issues (tenant_id, number, author_id, title, category, visibility, status, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)`,
-		tenantID, number, author.ID, title, category, visibility, now, now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO issues (tenant_id, number, author_id, title, category, visibility, status, created_at, last_activity_at, location) VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)`,
+		tenantID, number, author.ID, title, category, visibility, now, now, strings.TrimSpace(n.Location))
 	if err != nil {
 		return Issue{}, Entry{}, err
 	}
 	issueID, _ := res.LastInsertId()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO issue_transitions (tenant_id, issue_id, from_status, to_status, actor_id, actor_label, reason, created_at) VALUES (?, ?, '', 'scheduled', ?, ?, 'manual', ?)`,
+		tenantID, issueID, author.ID, author.ShortName(), now); err != nil {
+		return Issue{}, Entry{}, err
+	}
 	res, err = tx.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, send_at, created_at) VALUES (?, ?, 'to_manager', ?, ?, ?, 'scheduled', ?, ?)`,
 		tenantID, issueID, author.ID, author.ShortName(), body, Format(sendAt), now)
 	if err != nil {
@@ -305,16 +316,24 @@ const issueSelect = `SELECT i.id, i.tenant_id, i.number, i.author_id, i.title, i
 	COALESCE((SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' ORDER BY e.id DESC LIMIT 1), i.created_at),
 	COALESCE((SELECT MIN(e.send_at) FROM entries e WHERE e.issue_id = i.id AND e.state = 'scheduled'), ''),
 	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state IN ('scheduled', 'queued', 'retrying')),
-	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'failed')
+	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'failed'),
+	i.declared_on, i.resolution_note, COALESCE(i.resolved_at, ''), i.reopened_count, i.location
 	FROM issues i JOIN users u ON u.id = i.author_id
 	LEFT JOIN memberships m ON m.user_id = i.author_id AND m.tenant_id = i.tenant_id`
 
 func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	var i Issue
-	var created, last, waiting, next string
+	var created, last, waiting, next, declared, resolved string
 	err := row.Scan(&i.ID, &i.TenantID, &i.Number, &i.AuthorID, &i.Title, &i.Category, &i.Visibility, &i.Status, &created, &last,
 		&i.Author.ID, &i.Author.Email, &i.Author.FirstName, &i.Author.LastName, &i.AuthorUnit, &i.AuthorRole,
-		&i.Supporters, &i.Entries, &i.Following, &i.Supporting, &i.LastReply, &waiting, &next, &i.Pending, &i.Failed)
+		&i.Supporters, &i.Entries, &i.Following, &i.Supporting, &i.LastReply, &waiting, &next, &i.Pending, &i.Failed,
+		&declared, &i.ResolutionNote, &resolved, &i.ReopenedCount, &i.Location)
+	if declared != "" {
+		i.DeclaredOn, _ = time.Parse(DateLayout, declared)
+	}
+	if resolved != "" {
+		i.ResolvedAt = ParseTime(resolved)
+	}
 	i.Affected = i.Supporters
 	i.CreatedAt, i.LastActivityAt, i.WaitingSince = ParseTime(created), ParseTime(last), ParseTime(waiting)
 	if next != "" {
@@ -571,7 +590,10 @@ func (s *Store) AddEntry(ctx context.Context, tenantID, issueID int64, kind stri
 	}
 	id, _ := res.LastInsertId()
 	if kind == "manager_reply" {
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET status = 'answered', last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID)
+		var from string
+		if err = tx.QueryRowContext(ctx, `SELECT status FROM issues WHERE id = ? AND tenant_id = ?`, issueID, tenantID).Scan(&from); err == nil {
+			_, err = s.markReply(ctx, tx, tenantID, issueID, from)
+		}
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE issues SET last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID)
 	}
@@ -645,7 +667,7 @@ func (s *Store) CloseIssue(ctx context.Context, tenantID, issueID int64, actor U
 			return CloseResult{}, err
 		}
 	}
-	id, err := s.statusEntry(ctx, tx, tenantID, issueID, "closed", actor)
+	id, err := s.transitionEntry(ctx, tx, tenantID, issueID, actor, StatusChange{To: "closed"})
 	if err != nil {
 		return CloseResult{}, err
 	}
@@ -663,7 +685,7 @@ func (s *Store) ReopenIssue(ctx context.Context, tenantID, issueID int64, actor 
 		return Entry{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	id, err := s.statusEntry(ctx, tx, tenantID, issueID, "waiting", actor)
+	id, err := s.transitionEntry(ctx, tx, tenantID, issueID, actor, StatusChange{To: "waiting"})
 	if err != nil {
 		return Entry{}, err
 	}
@@ -671,24 +693,6 @@ func (s *Store) ReopenIssue(ctx context.Context, tenantID, issueID int64, actor 
 		return Entry{}, err
 	}
 	return s.entry(ctx, id)
-}
-
-// statusEntry sets the status of an issue and records the change on its timeline.
-func (s *Store) statusEntry(ctx context.Context, tx *sql.Tx, tenantID, issueID int64, status string, actor User) (int64, error) {
-	now := s.ts()
-	if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = ?, last_activity_at = ? WHERE id = ? AND tenant_id = ?`, status, now, issueID, tenantID); err != nil {
-		return 0, err
-	}
-	text := "zamknął(-ęła) sprawę"
-	if status != "closed" {
-		text = "otworzył(a) sprawę ponownie"
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, created_at) VALUES (?, ?, 'status', ?, ?, ?, ?)`,
-		tenantID, issueID, actor.ID, actor.ShortName(), text, now)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
 }
 
 // SetFollow turns following an issue on or off for a user.

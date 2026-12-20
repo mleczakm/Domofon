@@ -50,6 +50,9 @@ func (s *Server) managerMail(ctx context.Context, t *store.Tenant, issue store.I
 	var b strings.Builder
 	if first {
 		b.WriteString("Dzień dobry,\n\n")
+		if issue.Location != "" {
+			fmt.Fprintf(&b, "Miejsce: %s\n\n", issue.Location)
+		}
 	}
 	b.WriteString(strings.TrimSpace(entry.Body))
 	if unit != "" {

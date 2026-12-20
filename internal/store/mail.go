@@ -461,12 +461,7 @@ func (s *Store) addReply(ctx context.Context, tx *sql.Tx, tenantID, issueID int6
 		return 0, false, err
 	}
 	entryID, _ := res.LastInsertId()
-	late := status == "closed"
-	if late {
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET last_activity_at = ? WHERE id = ?`, now, issueID)
-	} else {
-		_, err = tx.ExecContext(ctx, `UPDATE issues SET status = 'answered', last_activity_at = ? WHERE id = ?`, now, issueID)
-	}
+	late, err := s.markReply(ctx, tx, tenantID, issueID, status)
 	return entryID, late, err
 }
 

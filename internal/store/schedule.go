@@ -167,7 +167,7 @@ func (s *Store) ReleaseMessage(ctx context.Context, tenantID, issueID, entryID i
 		snap_affected = ?, snap_support = ?, snap_object = ?, snap_conflict = ? WHERE id = ?`, now, c.Affected, c.Support, c.Object, c.Conflict, entryID); err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = 'waiting', last_activity_at = ? WHERE id = ? AND tenant_id = ? AND status != 'closed'`, now, issueID, tenantID); err != nil {
+	if err := s.markMessageOut(ctx, tx, tenantID, issueID); err != nil {
 		return false, err
 	}
 	m.TenantID, m.EntryID, m.Kind, m.Priority = tenantID, entryID, "manager", PrioManager
@@ -270,7 +270,7 @@ func (s *Store) WithdrawMessage(ctx context.Context, tenantID, issueID, entryID 
 		return WithdrawGone, err
 	}
 	if left == 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = 'closed', last_activity_at = ? WHERE id = ? AND tenant_id = ?`, s.ts(), issueID, tenantID); err != nil {
+		if _, err := s.setStatusTx(ctx, tx, tenantID, issueID, "closed", ReasonWithdrawn, User{}, "", "", 0); err != nil {
 			return WithdrawGone, err
 		}
 	}
@@ -355,8 +355,19 @@ func (s *Store) MarkSimulatedEntry(ctx context.Context, tenantID, entryID int64)
 	if _, err := s.DB.ExecContext(ctx, `UPDATE entries SET state = 'sent', sent_at = ?, released_at = ?, delivery = 'simulated' WHERE id = ? AND tenant_id = ? AND state = 'scheduled'`, now, now, entryID, tenantID); err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE issues SET status = 'waiting' WHERE status = 'scheduled' AND id = (SELECT issue_id FROM entries WHERE id = ?)`, entryID)
-	return err
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var issueID int64
+	if err := tx.QueryRowContext(ctx, `SELECT issue_id FROM entries WHERE id = ?`, entryID).Scan(&issueID); err != nil {
+		return err
+	}
+	if err := s.markMessageOut(ctx, tx, tenantID, issueID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetReaction records support or objection to a scheduled message; kind "" removes the vote.

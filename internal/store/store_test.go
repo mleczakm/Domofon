@@ -166,6 +166,16 @@ func TestMigrationKeepsHistoryAndMapsDelivery(t *testing.T) {
 	if _, err := st.DB.ExecContext(ctx, `INSERT INTO reactions (entry_id, user_id, kind, created_at) VALUES (9999, 1, 'support', 'x')`); err == nil {
 		t.Error("foreign keys are off after the migration")
 	}
+	// E3: the issues table was rebuilt without losing a row, and every issue starts its history
+	var issues, hist int
+	_ = st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM issues`).Scan(&issues)
+	_ = st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM issue_transitions`).Scan(&hist)
+	if issues != 1 || hist != 1 {
+		t.Errorf("issues %d, transitions %d", issues, hist)
+	}
+	if _, err := st.DB.ExecContext(ctx, `UPDATE issues SET status = 'in_progress', declared_on = '2027-01-01' WHERE id = 1`); err != nil {
+		t.Errorf("new statuses are not accepted: %v", err)
+	}
 	// opening again is a no-op
 	st2, err := Open(ctx, path)
 	if err != nil {

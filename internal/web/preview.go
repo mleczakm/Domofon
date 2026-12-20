@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,7 +108,7 @@ func (s *Server) previewNewIssue(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	issue := store.Issue{TenantID: t.ID, Number: next, Title: f.Title, Category: f.Category, Visibility: f.Visibility}
+	issue := store.Issue{TenantID: t.ID, Number: next, Title: f.Title, Category: f.Category, Visibility: f.Visibility, Location: f.Location}
 	// the author's flat supports its own message; there are no other votes yet
 	p, err := s.buildPreview(r, issue, f.Body, f.Delay, store.Counts{Affected: 1, Support: 1})
 	if err != nil {
@@ -152,4 +153,50 @@ func (s *Server) previewEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, previewResponse{OK: true, Errors: map[string]string{}, Preview: p})
+}
+
+// similarIssues suggests open issues that look like the one being written. It never blocks the form:
+// whatever the input, the answer is 200 with a (possibly empty) list.
+func (s *Server) similarIssues(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	q := r.URL.Query()
+	category := q.Get("kategoria")
+	if !store.ValidCategory(category) {
+		category = ""
+	}
+	title, location := q.Get("title"), q.Get("lokalizacja")
+	if n := []rune(title); len(n) > 140 {
+		title = string(n[:140])
+	}
+	if n := []rune(location); len(n) > 100 {
+		location = string(n[:100])
+	}
+	found, err := s.Store.Similar(ctx, t.ID, u.ID, title, category, location, 3)
+	if err != nil {
+		s.Log.Error("similar issues", "err", err)
+		found = nil // a failure here must not stop anybody from writing
+	}
+	type suggestion struct {
+		Number        int64  `json:"number"`
+		Title         string `json:"title"`
+		Category      string `json:"category"`
+		CategoryLabel string `json:"category_label"`
+		Status        string `json:"status"`
+		StatusLabel   string `json:"status_label"`
+		Location      string `json:"location"`
+		Affected      int    `json:"affected"`
+		URL           string `json:"url"`
+		Score         int    `json:"score"`
+		CanJoin       bool   `json:"can_join"`
+		Mine          bool   `json:"mine"`
+	}
+	out := make([]suggestion, 0, len(found))
+	for _, f := range found {
+		i := f.Issue
+		out = append(out, suggestion{Number: i.Number, Title: i.Title, Category: i.Category, CategoryLabel: store.CategoryLabel(i.Category), Status: i.Status,
+			StatusLabel: i.StatusLabel(), Location: i.Location, Affected: i.Affected, URL: "/" + t.Slug + "/sprawy/" + strconv.FormatInt(i.Number, 10),
+			Score: f.Score, CanJoin: !f.Mine && i.Visibility != "private", Mine: f.Mine})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"suggestions": out})
 }

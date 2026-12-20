@@ -176,13 +176,14 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 
 type issueForm struct {
 	Title, Category, Visibility, Body string
+	Location                          string // optional, where in the building
 	Delay                             string
 	Errors                            map[string]string
 }
 
 func readIssueForm(r *http.Request, defaultDelay string) issueForm {
 	return issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
-		Delay: formDelay(r, defaultDelay), Errors: map[string]string{}}
+		Location: trimForm(r, "location"), Delay: formDelay(r, defaultDelay), Errors: map[string]string{}}
 }
 
 // validate fills Errors; the same rules apply to saving and to the preview.
@@ -198,6 +199,9 @@ func (f *issueForm) validate(isMember bool) {
 	}
 	if n := len([]rune(f.Body)); n < 10 || n > 10000 {
 		f.Errors["body"] = "Opisz sprawę (od 10 do 10 000 znaków)."
+	}
+	if len([]rune(f.Location)) > 100 {
+		f.Errors["location"] = "Miejsce może mieć do 100 znaków."
 	}
 	if !isMember {
 		f.Errors["title"] = "Zakładać sprawy mogą tylko mieszkańcy tej wspólnoty."
@@ -222,7 +226,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	when := sendAt(f.Delay, s.Store.Now())
-	issue, entry, err := s.Store.CreateIssue(ctx, t.ID, *u, f.Title, f.Category, f.Visibility, f.Body, when)
+	issue, entry, err := s.Store.CreateIssueWith(ctx, t.ID, *u, store.NewIssue{Title: f.Title, Category: f.Category, Visibility: f.Visibility, Body: f.Body, Location: f.Location, SendAt: when})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -273,6 +277,9 @@ type issueData struct {
 	Back  string      // the list the user came from ("dalej"), only inside this community, else ""
 	Draft *entryDraft // typed text returned after a rejected POST; nil otherwise
 
+	History    []store.Transition // changes of status, oldest first
+	StatusForm *statusForm        // typed data returned after a rejected status change; nil otherwise
+
 	Closed        bool // no new messages; reopen first
 	PendingCount  int  // messages to the manager that wait to go out (scheduled, queued, retrying)
 	InFlightCount int  // of them, being handed to the mail server right now
@@ -305,6 +312,11 @@ func (s *Server) issueView(w http.ResponseWriter, r *http.Request, issue store.I
 	d.CanWrite = (d.IsAuthor || isAdmin(ctx)) && !issue.Closed()
 	d.Closed = issue.Closed()
 	d.Back = safeNextIn(t.Slug, r.URL.Query().Get("dalej"))
+	d.History, err = s.Store.Transitions(ctx, t.ID, issue.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return View{}, false
+	}
 	for _, e := range entries {
 		if e.Kind != "to_manager" {
 			continue
@@ -642,6 +654,14 @@ func (s *Server) toggleSupport(w http.ResponseWriter, r *http.Request) {
 	s.backTo(w, r, issue)
 }
 
+// statusForm is what the person typed into a status change, returned after a rejected POST.
+type statusForm struct {
+	Status     string
+	DeclaredOn string
+	Note       string
+	Errors     map[string]string
+}
+
 func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
@@ -653,20 +673,63 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Status zmienia autor sprawy albo administrator.", http.StatusForbidden)
 		return
 	}
+	requested := r.PostFormValue("status")
+	switch requested {
+	case "open":
+		requested = "waiting"
+	case "in_progress", "resolved", "closed":
+	default:
+		http.Error(w, "Nieznany status.", http.StatusBadRequest)
+		return
+	}
+	change := store.StatusChange{To: requested, DeclaredOn: trimForm(r, "declared_on"), Note: trimForm(r, "note")}
+	rejected := func(code int, errs map[string]string) {
+		if wantsJSON(r) {
+			writeJSON(w, code, map[string]any{"errors": errs})
+			return
+		}
+		v, ok := s.issueView(w, r, issue)
+		if !ok {
+			return
+		}
+		d := v.Data.(issueData)
+		d.StatusForm = &statusForm{Status: r.PostFormValue("status"), DeclaredOn: change.DeclaredOn, Note: r.PostFormValue("note"), Errors: errs}
+		v.Data = d
+		s.render(w, r, code, "issue.html", v)
+	}
+	if errs := change.Validate(s.Store.Now()); len(errs) > 0 {
+		rejected(http.StatusUnprocessableEntity, errs)
+		return
+	}
 	var entry store.Entry
-	status := "closed"
-	if r.PostFormValue("status") == "open" {
-		status = "waiting"
-		if !issue.Closed() {
+	switch requested {
+	case "waiting": // reopening
+		if !issue.Closed() && issue.Status != "resolved" {
 			s.backTo(w, r, issue)
 			return
 		}
 		var err error
-		if entry, err = s.Store.ReopenIssue(ctx, t.ID, issue.ID, *u); err != nil {
+		if entry, err = s.Store.ChangeStatus(ctx, t.ID, issue.ID, *u, change); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-	} else {
+	case "in_progress", "resolved":
+		var err error
+		entry, err = s.Store.ChangeStatus(ctx, t.ID, issue.ID, *u, change)
+		if errors.Is(err, store.ErrClosed) {
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "closed"})
+				return
+			}
+			s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby zmienić status.")
+			s.backTo(w, r, issue)
+			return
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	default: // closed
 		if issue.Closed() {
 			s.backTo(w, r, issue)
 			return
@@ -692,8 +755,18 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 			s.setFlash(w, "Sprawa zamknięta. Jedna wiadomość była już przekazywana do serwera pocztowego i zostanie zapisana w historii.")
 		}
 	}
-	issue.Status = status
+	issue.Status = requested
 	s.notify(ctx, event{Kind: "status", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
+	if requested == "resolved" && issue.AuthorID != u.ID {
+		// the author is asked to confirm, whether or not they follow the issue
+		text := fmt.Sprintf("Sprawa #%d %s została oznaczona jako rozwiązana. Potwierdź naprawę albo wznów sprawę.", issue.Number, issue.Title)
+		_, _ = s.Store.AddNotificationOnce(ctx, t.ID, issue.AuthorID, issue.ID, "resolved", text, "resolved:"+strconv.FormatInt(entry.ID, 10))
+		s.Hub.Issue(t.ID, issue)
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": requested, "status_label": store.StatusLabelFor(requested)})
+		return
+	}
 	s.backTo(w, r, issue)
 }
 

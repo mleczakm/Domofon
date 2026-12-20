@@ -138,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/sprawy/nowa", s.newIssueForm)
 			r.Post("/sprawy/nowa", s.createIssue)
 			r.Post("/sprawy/podglad", s.previewNewIssue)
+			r.Get("/sprawy/podobne", s.similarIssues)
 			r.Get("/sprawy/{n}", s.showIssue)
 			r.Post("/sprawy/{n}/wpisy", s.addEntry)
 			r.Post("/sprawy/{n}/podglad", s.previewEntry)
