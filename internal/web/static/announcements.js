@@ -22,6 +22,13 @@
     return data;
   };
   const date = value => new Date(value).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw'});
+  const localInput = value => {
+    if (!value) return '';
+    const parts = new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(value));
+    const part = name => parts.find(item => item.type === name).value;
+    return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+  };
+
   async function load() {
     const requestRevision = ++revision;
     list.textContent = 'Ładowanie ogłoszeń…';
@@ -65,20 +72,46 @@
           }
           const edit = document.createElement('details'); card.append(edit); put(edit, 'summary', 'Edytuj ogłoszenie');
           const editForm = document.createElement('form'); editForm.className = 'stack'; edit.append(editForm);
-          const field = (name, label, value, multiline) => {
+          const field = (name, label, control) => {
             const group = document.createElement('div'); group.className = 'field';
-            const control = document.createElement(multiline ? 'textarea' : 'input'); control.id = `announcement-${a.id}-${name}`; control.name = name; control.value = value; control.required = true;
-            control.maxLength = multiline ? 5000 : 140; if (!multiline) control.minLength = 5;
-            const caption = document.createElement('label'); caption.htmlFor = control.id; caption.textContent = label; group.append(caption, control); editForm.append(group);
+            control.id = `announcement-${a.id}-${name}`; control.name = name;
+            const caption = document.createElement('label'); caption.htmlFor = control.id; caption.textContent = label;
+            group.append(caption, control); editForm.append(group); return control;
           };
-          field('title', 'Tytuł ogłoszenia', a.title, false); field('body', 'Treść ogłoszenia', a.body, true);
+          const title = document.createElement('input'); title.value = a.title; title.required = true; title.minLength = 5; title.maxLength = 140;
+          field('title', 'Tytuł ogłoszenia', title);
+          const content = document.createElement('textarea'); content.value = a.body; content.required = true; content.maxLength = 5000;
+          field('body', 'Treść ogłoszenia', content);
+          const choose = (name, label, options, value) => {
+            const select = document.createElement('select');
+            options.forEach(([key, text]) => { const option = document.createElement('option'); option.value = key; option.textContent = text; select.append(option); });
+            select.value = value; return field(name, label, select);
+          };
+          const when = (name, label, value) => {
+            const input = document.createElement('input'); input.type = 'datetime-local'; input.value = localInput(value); return field(name, label, input);
+          };
+          if (a.state === 'draft' || a.state === 'scheduled') {
+            const audience = choose('audience', 'Odbiorcy ogłoszenia', [['all', 'Wszyscy mieszkańcy'], ['owners', 'Właściciele'], ['residents', 'Mieszkańcy'], ['units', 'Wybrane lokale']], a.audience);
+            const units = document.createElement('input'); units.type = 'text'; units.value = (a.units || []).join(', ');
+            field('units_list', 'Numery lokali ogłoszenia', units);
+            const updateUnits = () => { units.required = audience.value === 'units'; };
+            audience.addEventListener('change', updateUnits); updateUnits();
+            when('publish_at', 'Publikacja ogłoszenia (czas Warszawy)', a.publish_at);
+            choose('deliver', 'Powiadomienie o ogłoszeniu', [['app', 'Tylko w aplikacji'], ['email', 'W aplikacji i e-mailem']], a.deliver);
+          } else {
+            put(editForm, 'p', 'Po publikacji nie można zmienić odbiorców ani sposobu dostarczenia.');
+          }
+          when('expires_at', 'Wygaśnięcie ogłoszenia (czas Warszawy)', a.expires_at);
+          const initialValues = Object.fromEntries(new FormData(editForm));
           const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn'; save.textContent = 'Zapisz zmiany ogłoszenia'; editForm.append(save);
           editForm.addEventListener('submit', async event => {
-            event.preventDefault(); save.disabled = true;
-            const values = {title: editForm.elements.title.value, body: editForm.elements.body.value};
-            editForm.elements.title.disabled = true; editForm.elements.body.disabled = true;
+            event.preventDefault();
+            const values = Object.fromEntries(new FormData(editForm));
+            Object.keys(values).forEach(key => { if (values[key] === initialValues[key]) delete values[key]; });
+            if (!Object.keys(values).length) { message.textContent = 'Dane ogłoszenia nie zostały zmienione.'; return; }
+            const controls = Array.from(editForm.elements); controls.forEach(control => { control.disabled = true; });
             try { await post(`${admin}/${a.id}`, values); await load(); }
-            catch (error) { message.textContent = error.message; save.disabled = false; editForm.elements.title.disabled = false; editForm.elements.body.disabled = false; }
+            catch (error) { message.textContent = error.message; controls.forEach(control => { control.disabled = false; }); }
           });
           button(actions, a.pinned ? 'Odepnij' : 'Przypnij').addEventListener('click', event => { event.currentTarget.disabled = true; action('przypnij', {pinned: a.pinned ? '0' : '1'}, event.currentTarget); });
           button(actions, 'Archiwizuj').addEventListener('click', event => {

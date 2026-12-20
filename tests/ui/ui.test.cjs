@@ -602,6 +602,13 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await announcementsAdmin.unroute('**/slowackiego2/admin/ogloszenia');
     const draftAnnouncement=adminAnnouncements.locator('article').filter({hasText:'Testowy przegląd instalacji'});
     await draftAnnouncement.getByText('Szkic',{exact:false}).waitFor();
+    await draftAnnouncement.getByText('Edytuj ogłoszenie').click();
+    await draftAnnouncement.getByLabel('Odbiorcy ogłoszenia').selectOption('units');
+    await draftAnnouncement.getByLabel('Numery lokali ogłoszenia').fill('2');
+    await draftAnnouncement.getByLabel('Wygaśnięcie ogłoszenia (czas Warszawy)').fill('2099-12-31T12:30');
+    await draftAnnouncement.getByRole('button',{name:'Zapisz zmiany ogłoszenia'}).click();
+    await draftAnnouncement.getByText('ważne do',{exact:false}).waitFor();
+
     await announcementsResident.goto(url+'/slowackiego2/');
     const residentAnnouncements=announcementsResident.locator('[data-announcements]');
     await announcementsResident.locator('.account-menu summary').click();
@@ -610,7 +617,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await residentAnnouncements.getByText('Nie ma ogłoszeń.').waitFor();
     assert.equal(await residentAnnouncements.getByText('Testowy przegląd instalacji').count(),0);
     await draftAnnouncement.getByRole('button',{name:'Podgląd publikacji'}).click();
-    await draftAnnouncement.getByText(/Odbiorcy:/).waitFor();
+    await draftAnnouncement.getByText(/Odbiorcy: 1\./).waitFor();
     await draftAnnouncement.getByRole('button',{name:'Potwierdź publikację'}).click();
     await draftAnnouncement.getByText('Opublikowane',{exact:false}).waitFor();
     await residentAnnouncements.getByRole('button',{name:'Aktualne'}).click();
@@ -618,6 +625,8 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await announcementsResident.setViewportSize({width:320,height:844}); await noOverflow(announcementsResident);
     await announcementsResident.setViewportSize({width:1280,height:720});
     await draftAnnouncement.getByText('Edytuj ogłoszenie').click();
+    assert.equal(await draftAnnouncement.getByLabel('Odbiorcy ogłoszenia').count(),0);
+    assert.equal(await draftAnnouncement.getByLabel('Wygaśnięcie ogłoszenia (czas Warszawy)').inputValue(),'2099-12-31T12:30');
     await draftAnnouncement.getByLabel('Tytuł ogłoszenia').fill('Testowy przegląd instalacji – zmiana');
     await draftAnnouncement.getByRole('button',{name:'Zapisz zmiany ogłoszenia'}).click();
     const editedAnnouncement=adminAnnouncements.locator('article').filter({hasText:'Testowy przegląd instalacji – zmiana'});
@@ -670,12 +679,48 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.doesNotMatch(preview.consequences.join(' '),/prywatn/i,'administrator nie powinien poznać liczby cudzych prywatnych spraw');
       } finally { await history.close(); }
     });
+    await t.test('U21: statystyki nie ujawniają liczby prywatnych spraw', {todo:'B21: JSON ujawnia excluded.private'}, async () => {
+      const page=await browser.newPage({storageState:adminState});
+      try {
+        const response=await page.request.get(url+'/slowackiego2/admin/statystyki?from=2020-01-01&to=2099-12-31');
+        assert.equal(response.status(),200);
+        const data=await response.json();
+        assert.ok(!Object.hasOwn(data.metrics.excluded,'private') || data.metrics.excluded.private === null, 'liczba prywatnych spraw nie powinna być ujawniana');
+      } finally { await page.close(); }
+    });
+    await t.test('U21: JSON i CSV nie ujawniają małej grupy', {todo:'B21: chroniona liczebność pozostaje w API'}, async () => {
+      const page=await browser.newPage({storageState:adminState});
+      try {
+        const range='?from=2020-02-01&to=2020-02-01';
+        const data=await (await page.request.get(url+'/slowackiego2/admin/statystyki'+range)).json();
+        const group=data.metrics.categories.find(category=>category.category==='pozostałe');
+        assert.ok(group && group.suppressed, 'próbka musi utworzyć chronioną grupę');
+        const csv=await (await page.request.get(url+'/slowackiego2/admin/statystyki'+range+'&format=csv')).text();
+        const csvLine=csv.split(/\r?\n/).find(line=>line.startsWith('kategoria:pozostałe,'));
+        assert.ok(csvLine, 'CSV powinien oznaczać ukrytą grupę');
+        assert.equal(csvLine.split(',')[1], '', 'CSV nie powinien ujawniać liczebności chronionej grupy');
+        assert.ok(!Object.hasOwn(group,'issues') || group.issues === null, 'JSON nie powinien ujawniać liczebności chronionej grupy');
+      } finally { await page.close(); }
+    });
     await t.test('U02: historyczne powiadomienie nie ujawnia prywatnej sprawy administratorowi', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
         await history.goto(url+'/slowackiego2/powiadomienia');
         assert.equal(await history.getByText('HISTORYCZNE PRYWATNE POWIADOMIENIE #3').count(),0, 'administrator nie powinien zobaczyć treści ani numeru prywatnej sprawy');
       } finally { await history.close(); }
+    });
+    await t.test('U23: anonimizacja nie zmienia wpisu innej osoby o tym samym nazwisku', {todo:'B23: globalne zastępowanie zmienia cudzy tekst'}, async () => {
+      const page=await browser.newPage({storageState:janState});
+      try {
+        const fixture=path.join(__dirname,'privacy-collision-fixture.py');
+        const id=execFileSync('python3',[fixture,env.DATABASE_PATH,'setup'],{encoding:'utf8'}).trim();
+        await page.goto(url+'/konto?lista=1');
+        const csrf=await page.locator('input[name=_csrf]').first().inputValue();
+        const response=await page.request.post(url+'/konto/usun',{form:{_csrf:csrf,password:'domofon-dev-haslo',confirm:'1'},headers:{Accept:'application/json'}});
+        assert.equal(response.status(),200, 'anonimizacja konta testowego powinna się zakończyć');
+        const body=execFileSync('python3',[fixture,env.DATABASE_PATH,'read',id],{encoding:'utf8'}).trim();
+        assert.equal(body,'Niezależna wzmianka o osobie Jan Kowalski.', 'niezależny wpis innej osoby nie powinien zostać zmieniony');
+      } finally { await page.close(); }
     });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }
 });
