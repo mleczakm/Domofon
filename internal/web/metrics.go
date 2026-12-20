@@ -60,12 +60,19 @@ func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
 			}
 			return fmt.Sprintf("%.1f", *v)
 		}
+		// a hidden group shows neither its size nor any figure
+		num := func(hidden bool, n int) string {
+			if hidden {
+				return ""
+			}
+			return fmt.Sprint(n)
+		}
 		_ = c.Write([]string{"miara", "n", "mianownik", "mediana_godzin", "ukryte"})
-		_ = c.Write([]string{"pierwsza_odpowiedz", fmt.Sprint(m.FirstReply.N), fmt.Sprint(m.FirstReply.Denominator), f(m.FirstReply.MedianHours), fmt.Sprint(m.FirstReply.Suppressed)})
-		_ = c.Write([]string{"rozwiazanie", fmt.Sprint(m.Resolution.N), fmt.Sprint(m.Resolution.Denominator), f(m.Resolution.MedianHours), fmt.Sprint(m.Resolution.Suppressed)})
-		_ = c.Write([]string{"bez_odpowiedzi", fmt.Sprint(m.Unanswered.N), fmt.Sprint(m.Unanswered.Denominator), "", "false"})
+		_ = c.Write([]string{"pierwsza_odpowiedz", num(m.FirstReply.Suppressed, m.FirstReply.N), num(m.FirstReply.Suppressed, m.FirstReply.Denominator), f(m.FirstReply.MedianHours), fmt.Sprint(m.FirstReply.Suppressed)})
+		_ = c.Write([]string{"rozwiazanie", num(m.Resolution.Suppressed, m.Resolution.N), num(m.Resolution.Suppressed, m.Resolution.Denominator), f(m.Resolution.MedianHours), fmt.Sprint(m.Resolution.Suppressed)})
+		_ = c.Write([]string{"bez_odpowiedzi", num(m.Unanswered.Suppressed, m.Unanswered.N), num(m.Unanswered.Suppressed, m.Unanswered.Denominator), "", fmt.Sprint(m.Unanswered.Suppressed)})
 		for _, cat := range m.Categories {
-			_ = c.Write([]string{"kategoria:" + cat.Category, fmt.Sprint(cat.Issues), fmt.Sprint(cat.Repeats), "", fmt.Sprint(cat.Suppressed)})
+			_ = c.Write([]string{"kategoria:" + cat.Category, num(cat.Suppressed, cat.Issues), num(cat.Suppressed, cat.Repeats), "", fmt.Sprint(cat.Suppressed)})
 		}
 		c.Flush()
 		return
