@@ -105,8 +105,8 @@ tag też się wdraża, a uruchomienie wdrożenia na starszym tagu to powrót do 
 Wdrożenie buduje obraz `ghcr.io/mleczakm/domofon:<tag>` i uruchamia `ansible/deploy.yml`, który przy
 każdym wdrożeniu doprowadza wszystko do stanu z repozytorium:
 
-1. **mikr.us**: kontener `domofon` (wolumen `domofon-data`, port `[IPv6]:8086`), czeka na `/healthz` z nową wersją.
-2. **Cytrus**: `domofon.mleczki.pl` → port 8086 (API `api.mikr.us/domain`).
+1. **mikr.us**: kontener `domofon` (wolumen `domofon-data`, port `[IPv6]:8089`), czeka na `/healthz` z nową wersją.
+2. **Cytrus**: `domofon.mleczki.pl` → port 8089 (API `api.mikr.us/domain`).
 3. **Cloudflare DNS**: `A` na Cytrus przez proxy, DMARC, DKIM Outsidera (gdy uzupełnisz
    `dkim_selector`/`dkim_value` w `ansible/group_vars/all.yml`), SPF łączący Cloudflare i Outsidera.
 4. **Email Worker** `domofon-email`: kod z `cloudflare/email-worker`, adres webhooka i sekrety

@@ -2,7 +2,7 @@
 # Domofon production configuration. Secrets come from the environment of the deploy workflow.
 
 domofon_domain: domofon.mleczki.pl
-domofon_port: 8086                     # host port on the mikr.us IPv6 address, proxied by Cytrus
+domofon_port: 8089                     # host port on the mikr.us IPv6 address, proxied by Cytrus
 domofon_container: domofon
 domofon_volume: domofon-data
 domofon_image_name: ghcr.io/mleczakm/domofon

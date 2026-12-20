@@ -38,7 +38,7 @@ Skrypt zapyta o ścieżkę (`~/.ssh/domofon_deploy`) i wyśle plik do GitHuba.
 ## 3. Cytrus: `CYTRUS_API_TOKEN`
 
 Klucz API mikr.us: <https://mikr.us/panel/?a=api> (ten sam co w radzymin). Wdrożenie samo dodaje
-domenę `domofon.mleczki.pl` w Cytrusie na port 8086.
+domenę `domofon.mleczki.pl` w Cytrusie na port 8089.
 
 ## 4. Cloudflare: `CLOUDFLARE_API_TOKEN`
 
