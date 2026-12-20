@@ -47,7 +47,8 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     // nothing filled in: errors in a summary and next to the fields, nothing is sent
     await contact.locator('#contact-form button[type=submit]').click();
     await contact.locator('[data-contact-summary]').waitFor();
-    assert.equal(await contact.locator('[data-contact-summary] li').count(),3);
+    assert.equal(await contact.locator('[data-contact-summary] li').count(),4);
+    assert.equal(await contact.locator('#c-consent').getAttribute('aria-invalid'),'true');
     assert.equal(await contact.locator('#c-msg').getAttribute('aria-invalid'),'true');
     assert.ok(await contact.locator('[data-contact-summary]').evaluate(e=>e===document.activeElement));
     assert.equal(contactRequests,0);
@@ -55,6 +56,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await contact.locator('#c-name').fill('Testowy Użytkownik');
     await contact.locator('#c-email').fill('test@example.com');
     await contact.locator('#c-msg').fill('Testowa wiadomość kontaktowa');
+    await contact.locator('#c-consent').check();
     await contact.locator('#contact-form button[type=submit]').click();
     await contact.locator('[data-contact-summary]').getByText('Sprawdź adres e-mail.').waitFor();
     assert.equal(await contact.locator('#c-email').getAttribute('aria-invalid'),'true');
@@ -63,6 +65,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await contact.locator('#contact-form button[type=submit]').click();
     await contact.locator('[data-contact-success]').waitFor();
     assert.equal(await contact.locator('#c-msg').inputValue(),'');
+    assert.equal(await contact.locator('#c-consent').isChecked(),false);
     assert.equal(contactRequests,2); await contact.close();
     const contactNoJS=await browser.newPage({javaScriptEnabled:false});
     await contactNoJS.goto(url+'/');

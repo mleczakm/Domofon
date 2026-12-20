@@ -661,3 +661,6 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border: 2px solid va
 @media (max-width: 640px) { .foot .credit { margin-left: 0; flex-basis: 100%; } }
 .mail-brand { padding: 12px 22px; background: var(--brand); color: #fff; font-size: 15px; }
 @media (prefers-color-scheme: dark) { .mail-brand { color: #08110f; } }
+.consent .check { font-size: 16px; align-items: center; }
+.consent .check input { width: 22px; height: 22px; margin: 0; }
+.consent:has(.error:not(:empty)) .check input { outline: 2px solid var(--danger); outline-offset: 2px; }
