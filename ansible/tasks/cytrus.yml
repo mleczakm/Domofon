@@ -22,9 +22,17 @@
       key: "{{ cytrus_api_token }}"
       port: "{{ domofon_port }}"
       domain: "{{ domofon_domain }}"
+    return_content: true
+    status_code: [200, 201, 400, 401, 403, 404, 409, 422, 429, 500, 502, 503]
+  register: cytrus_add
   when: domofon_domain not in (cytrus_domains.json | map(attribute='name') | list)
   changed_when: true
   no_log: true
+
+- name: Show the answer of the mikr.us API
+  ansible.builtin.debug:
+    msg: "HTTP {{ cytrus_add.status | default('?') }}: {{ cytrus_add.json | default(cytrus_add.content | default('')) }}"
+  when: cytrus_add is not skipped
 
 - name: Read domains routed by Cytrus again
   ansible.builtin.uri:
