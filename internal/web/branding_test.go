@@ -145,3 +145,23 @@ func TestPublicPagesAreReadyForSearchEngines(t *testing.T) {
 		t.Errorf("fingerprinted asset: %s", resp.Header.Get("Cache-Control"))
 	}
 }
+
+func TestSignInPageSaysWhereYouAreAndKeepsTheEmail(t *testing.T) {
+	e := newEnv(t)
+	e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	b := e.browser()
+	_, page := b.get("/logowanie?dalej=/dom/")
+	if !strings.Contains(page, "Logujesz się do Domofonu wspólnoty") || !strings.Contains(page, `href="/dom/rejestracja"`) {
+		t.Fatal("no community context")
+	}
+	if strings.Contains(page, `>Zaloguj się</a>`) || !strings.Contains(page, "Nie możesz się zalogować?") || !strings.Contains(page, `data-busy-text="Logowanie…"`) {
+		t.Fatal("a task page keeps the header link, or lacks help")
+	}
+	if _, page := b.get("/logowanie"); !strings.Contains(page, "Jedno konto działa we wszystkich wspólnotach") {
+		t.Fatal("general sign-in not explained")
+	}
+	code, page := b.post("/logowanie", url.Values{"email": {"nikt@example.com"}, "password": {"zle-haslo-123"}, "dalej": {"/dom/"}})
+	if code != http.StatusUnauthorized || !strings.Contains(page, "Nieprawidłowy e-mail lub hasło.") || !strings.Contains(page, `value="nikt@example.com"`) || !strings.Contains(page, "data-focus-on-load") {
+		t.Fatalf("error: %d", code)
+	}
+}

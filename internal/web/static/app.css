@@ -605,3 +605,19 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border: 2px solid va
 @media (max-width: 900px) { .bento-main, .split3 { grid-template-columns: 1fr; } }
 /* the skip link must sit above the sticky header when it gets focus */
 .skip { z-index: 100; border-radius: 10px; box-shadow: var(--shadow); font-weight: 600; }
+
+/* ===== Sign-in and password pages (UX brief P1.1) ===== */
+.auth h1 { font-size: clamp(28px, 5vw, 34px); }
+.auth-context { color: var(--muted); }
+.auth .error-summary h2 { font-size: 18px; margin-bottom: 4px; }
+.reveal-wrap { position: relative; display: flex; gap: 8px; align-items: stretch; }
+.reveal-wrap input { flex: 1; min-width: 0; }
+.reveal-btn { flex: none; min-height: 46px; min-width: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.reveal-btn[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
+.btn.is-sending { pointer-events: none; opacity: .85; }
+.auth-help { border-top: 1px solid var(--line); padding-top: 14px; }
+.auth-help summary { cursor: pointer; font-weight: 600; color: var(--brand-ink); min-height: 24px; }
+.auth-help ul { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); }
+.auth-join { background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.auth-join h2 { font-size: 17px; margin-bottom: 4px; }
+.auth-join p { color: var(--muted); }

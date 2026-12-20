@@ -47,6 +47,21 @@ func (s *Server) tenantHome(w http.ResponseWriter, r *http.Request) {
 
 type loginData struct {
 	Email, Next, Error string
+	// Community is the community the person came from (by the "dalej" address), shown so they know where
+	// they are signing in; nil means the general sign-in.
+	Community *store.Tenant
+}
+
+// withCommunity finds the community the next address belongs to, for the sign-in page.
+func (s *Server) withCommunity(r *http.Request, d loginData) loginData {
+	slug, _, _ := strings.Cut(strings.TrimPrefix(d.Next, "/"), "/")
+	if slug == "" || reserved[slug] {
+		return d
+	}
+	if t, err := s.Store.TenantBySlug(r.Context(), slug); err == nil {
+		d.Community = &t
+	}
+	return d
 }
 
 func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
@@ -54,14 +69,14 @@ func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/konto", http.StatusSeeOther)
 		return
 	}
-	s.page(w, r, "login.html", "Logowanie", loginData{Next: safeNext(r.URL.Query().Get("dalej"))})
+	s.page(w, r, "login.html", "Logowanie", s.withCommunity(r, loginData{Next: safeNext(r.URL.Query().Get("dalej"))}))
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, "login", 10, time.Minute) {
 		return
 	}
-	d := loginData{Email: trimForm(r, "email"), Next: safeNext(r.PostFormValue("dalej"))}
+	d := s.withCommunity(r, loginData{Email: trimForm(r, "email"), Next: safeNext(r.PostFormValue("dalej"))})
 	u, err := s.Store.UserByEmail(r.Context(), d.Email)
 	if err != nil {
 		auth.CheckDummy(r.PostFormValue("password"))

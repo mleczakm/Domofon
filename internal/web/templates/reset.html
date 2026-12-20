@@ -1,10 +1,11 @@
+{{define "head"}}<script src="/static/auth.js?v={{.Asset}}" defer></script>{{end}}
 {{define "content"}}
 <section class="card narrow stack">
 <h1>Ustaw nowe hasło</h1>
-{{with .Data.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{with .Data.Error}}<div class="error-summary" role="alert" tabindex="-1" data-focus-on-load><p>{{.}}</p></div>{{end}}
 <form method="post" action="/haslo/{{.Data.Token}}" class="stack">{{template "csrf" .CSRF}}
-<div class="field"><label for="password">Nowe hasło</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required><span class="hint">Co najmniej 12 znaków.</span></div>
-<button class="btn primary big" type="submit">Zapisz hasło</button>
+<div class="field"><label for="password">Nowe hasło</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required data-reveal><span class="hint">Co najmniej 12 znaków.</span></div>
+<button class="btn primary big" type="submit" data-busy-text="Zapisywanie…">Zapisz hasło</button>
 </form>
 </section>
 {{end}}
