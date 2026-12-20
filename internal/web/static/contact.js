@@ -18,7 +18,8 @@
     email: "Wpisz adres e-mail, np. jan.kowalski@example.com.",
     email_format: "Adres e-mail powinien wyglądać tak: jan.kowalski@example.com.",
     message: "Napisz wiadomość — kilka zdań wystarczy.",
-    lokale: "Liczbę lokali wpisz cyframi, np. 24."
+    lokale: "Liczbę lokali wpisz cyframi, np. 24.",
+    zgoda: "Zaznacz, że akceptujesz politykę prywatności."
   };
   function slot(name) {
     return Array.from(form.querySelectorAll("[data-contact-field-error]")).find(function (el) { return el.dataset.contactFieldError === name; });
@@ -50,6 +51,7 @@
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email"))) mark("email", messages.email_format);
     if (v("lokale") && !/^[0-9]+$/.test(v("lokale"))) mark("lokale", messages.lokale);
     if (!v("message")) mark("message", messages.message);
+    if (!form.elements.namedItem("zgoda").checked) mark("zgoda", messages.zgoda);
     return summaryList.children.length === 0;
   }
   function showSummary() { summary.hidden = false; summary.focus(); }
