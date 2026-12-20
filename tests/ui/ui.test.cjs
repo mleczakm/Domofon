@@ -445,6 +445,14 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await blocking.getByRole('button',{name:'Sprawdź gotowość'}).click();
     await blocking.getByText('Przed uruchomieniem pozostały wymagane kroki.').waitFor();
     assert.ok(await blocking.getByText(/Do zrobienia: Test korespondencji/).isVisible());
+    const wizard=blocking.locator('[data-setup-wizard]');
+    await wizard.getByRole('button',{name:'Przejdź przez kroki'}).click();
+    const firstWizardTitle=await wizard.locator('h3').innerText();
+    assert.ok(await wizard.getByText(/Krok \d+ z \d+/).isVisible());
+    await wizard.getByRole('button',{name:'Następny krok'}).click();
+    assert.notEqual(await wizard.locator('h3').innerText(),firstWizardTitle);
+    await wizard.getByRole('button',{name:'Poprzedni krok'}).click();
+    assert.equal(await wizard.locator('h3').innerText(),firstWizardTitle);
     await blocking.getByRole('button',{name:'Sprawdź stan testu'}).click();
     await blocking.getByText('Nie wykonano testu.').waitFor();
     await blocking.getByRole('button',{name:'Sprawdź skutki testu'}).click();
@@ -921,6 +929,17 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         await page.getByRole('button',{name:'Przypnij i powiadom'}).click();
         await page.getByText('E-mail dopisany do sprawy #1',{exact:false}).waitFor();
         assert.equal(await page.getByText('Niejednoznaczny test').count(),0);
+      } finally { await page.close(); }
+    });
+    await t.test('U14: administrator zapisuje progi i adres eskalacji', async () => {
+      const page=await browser.newPage({storageState:adminState,javaScriptEnabled:false});
+      try {
+        await page.goto(url+'/slowackiego2/admin');
+        await page.getByLabel('Adres eskalacji (opcjonalnie)').fill('eskalacja@example.com');
+        await page.getByLabel('Progi oczekiwania w dniach roboczych').fill('2, 5, 10, 20');
+        await page.locator('#setup-community').getByRole('button',{name:'Zapisz',exact:true}).click();
+        assert.equal(await page.getByLabel('Adres eskalacji (opcjonalnie)').inputValue(),'eskalacja@example.com');
+        assert.equal(await page.getByLabel('Progi oczekiwania w dniach roboczych').inputValue(),'2,5,10,20');
       } finally { await page.close(); }
     });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }

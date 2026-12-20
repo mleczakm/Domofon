@@ -110,6 +110,8 @@ Dodano widok lokalnego symulatora U25, dostępny wyłącznie poza produkcją po 
 
 Odczyt produkcyjnej bazy wyłącznie w trybie do odczytu wykazał zero wspólnot, wiadomości zarządcy i subskrypcji. `/healthz` zgłaszał `ok` dla wersji `202612201250`. Nie potwierdzono rzeczywistego odbioru wiadomości ani powiadomień: do tego potrzebne są produkcyjna wspólnota, jej prawdziwy skonfigurowany adres zarządcy, odbiorca i wiadomość testowa. Nie tworzono danych produkcyjnych ani nie wysyłano poczty.
 
-Otwarte w pełnym planie pozostają m.in. wieloetapowy kreator U19, pełny audyt dostępności U24 oraz produkcyjne sprawdzenie poczty i push. Nie należy traktować symulatora lub testu lokalnego jako potwierdzenia ich działania w usługach zewnętrznych.
+Otwarte w pełnym planie pozostają m.in. pełny audyt dostępności U24 oraz produkcyjne sprawdzenie poczty i push. Nie należy traktować symulatora lub testu lokalnego jako potwierdzenia ich działania w usługach zewnętrznych.
 
 Testy lokalne: `go test -race -count=1 ./...`, `go vet ./...`, testy Workera i `git diff --check` przeszły. Po uzupełnieniu kolejki uruchomiono ponownie jej testy Go z detektorem wyścigów wraz z testami prywatności, symulatora i nowej poczty. Chromium: 18 testów, 0 błędów, 0 TODO; obejmują podgląd ponaglenia i eskalacji, usunięcie konta, kolejkę wielu wspólnot oraz symulator bez JS. Nie wysłano zmian do repozytorium zdalnego ani nie wdrożono ich na produkcję.
+
+U19: lista gotowości prowadzi przez kolejne rzeczywiste kroki, pokazuje ich stan i odsyła do właściwych formularzy; nie zmienia konfiguracji bez osobnego zapisu. U14: administrator może w ustawieniach wspólnoty skonfigurować cztery progi oraz opcjonalny adres eskalacji. Po zapisaniu ustawień stan gotowości można pobrać ponownie. Ponowiony zestaw Chromium: 19 testów, 0 błędów; testuje także kreator i zapis progów bez JS. Testy Go z wyścigami dla gotowości i testu poczty przeszły.

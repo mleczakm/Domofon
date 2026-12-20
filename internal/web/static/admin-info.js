@@ -31,6 +31,32 @@
           line(result, 'p', data.ready ? 'Wspólnota jest gotowa do pracy.' : 'Przed uruchomieniem pozostały wymagane kroki.');
           const list = line(result, 'ul', '');
           data.steps.forEach(step => line(list, 'li', `${step.done ? 'Gotowe' : 'Do zrobienia'}: ${step.title}${step.required ? ' (wymagane)' : ' (opcjonalne)'}. ${step.hint}`));
+          const wizard = section.querySelector('[data-setup-wizard]');
+          wizard.replaceChildren();
+          const open = line(wizard, 'button', 'Przejdź przez kroki');
+          open.type = 'button'; open.className = 'btn';
+          const panel = line(wizard, 'div', ''); panel.className = 'notice'; panel.hidden = true;
+          let index = 0;
+          const destinations = {manager: '#setup-community', sender_domains: '#setup-community', units: '#setup-units', mail_test: '#setup-mail-test', invite: '#setup-invites', escalation: '#setup-community'};
+          const render = focus => {
+            const step = data.steps[index]; panel.replaceChildren();
+            line(panel, 'p', `Krok ${index + 1} z ${data.steps.length} · ${step.done ? 'Gotowe' : 'Do zrobienia'} · ${step.required ? 'wymagane' : 'opcjonalne'}`);
+            const heading = line(panel, 'h3', step.title); heading.tabIndex = -1;
+            line(panel, 'p', step.hint);
+            if (destinations[step.key]) {
+              const link = line(panel, 'a', 'Przejdź do ustawienia'); link.href = destinations[step.key]; link.className = 'btn';
+            }
+            const controls = line(panel, 'div', ''); controls.className = 'row';
+            const back = line(controls, 'button', 'Poprzedni krok'); back.type = 'button'; back.className = 'btn'; back.disabled = index === 0;
+            back.addEventListener('click', () => { index--; render(true); });
+            const next = line(controls, 'button', index === data.steps.length - 1 ? 'Zakończ przegląd' : 'Następny krok'); next.type = 'button'; next.className = 'btn';
+            next.addEventListener('click', () => {
+              if (index === data.steps.length - 1) { panel.hidden = true; open.focus(); return; }
+              index++; render(true);
+            });
+            if (focus) heading.focus();
+          };
+          open.addEventListener('click', () => { index = Math.max(0, data.steps.findIndex(step => !step.done && step.required)); panel.hidden = false; render(true); });
         } else if (section.dataset.kind === 'statistics') {
           const m = data.metrics;
           line(result, 'p', `Sprawy wspólne: ${m.issues}. Sprawy prywatne nie są uwzględniane. Bez potwierdzonej wysyłki w pomiarach czasu: ${m.excluded.not_delivered}.`);

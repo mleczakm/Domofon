@@ -25,7 +25,7 @@ func (s *Server) setupSteps(t *store.Tenant, f store.SetupFacts) []setupStep {
 		{"manager", "Adres zarządcy", strings.TrimSpace(t.ManagerEmails) != "", true, "Wpisz adres e-mail zarządcy w ustawieniach wspólnoty."},
 		{"sender_domains", "Domeny nadawców", strings.TrimSpace(t.AllowedSenderDomains) != "", true, "Podaj domeny, z których zarządca odpowiada — inne wiadomości są odrzucane."},
 		{"units", "Lista lokali", f.Units > 0, true, "Zaimportuj lub wpisz numery lokali; bez listy każdy numer jest przyjmowany."},
-		{"mail_test", "Test korespondencji", f.MailTest.State == "replied", true, "Wyślij testową wiadomość i odpowiedz na nią ze skrzynki zarządcy."},
+		{"mail_test", "Test korespondencji", f.MailTest.State == "replied", true, "Wyślij test na adres administratora i odpowiedz na otrzymaną wiadomość."},
 		{"reply_path", "Odbiór odpowiedzi", webhook, true, "Skonfiguruj odbiór poczty (Worker i tajny klucz webhooka) po stronie operatora."},
 		{"invite", "Pierwsi mieszkańcy", f.Invitations > 0 || f.ApprovedOthers > 0, true, "Utwórz zaproszenie albo zatwierdź pierwszego mieszkańca."},
 		{"escalation", "Adres eskalacji", strings.TrimSpace(t.EscalationEmail) != "", false, "Opcjonalnie: adres, do którego można eskalować sprawy bez odpowiedzi."},
