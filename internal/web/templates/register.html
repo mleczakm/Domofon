@@ -8,6 +8,8 @@
 {{if .Data.Errors}}<div class="notice" role="alert" tabindex="-1" data-error-summary>Sprawdź oznaczone pola formularza.</div>{{end}}
 <form method="post" action="/{{.Tenant.Slug}}/rejestracja" class="stack" novalidate>
 {{template "csrf" .CSRF}}
+{{if .Data.Invite}}<input type="hidden" name="invite" value="{{.Data.Invite}}"><p class="notice">Rejestrujesz się z zaproszenia. Sam kod nie zawsze oznacza automatyczny dostęp do wspólnoty.</p>{{end}}
+{{with .Data.Errors.invite}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{if not .Data.Joining}}
 <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required value="{{.Data.Email}}"{{with .Data.Errors.email}} aria-invalid="true" aria-describedby="email-err"{{end}}>{{with .Data.Errors.email}}<span class="error" id="email-err">{{.}}</span>{{end}}</div>
 <div class="row" style="align-items:flex-start">

@@ -1,6 +1,7 @@
 {{define "content"}}
 <div class="row"><h1>Twoje konto</h1><a class="btn" href="/konto/haslo" style="margin-left:auto">Zmień hasło</a></div>
 <p class="muted">{{.User.FullName}} · {{.User.Email}}{{if .User.IsSuperadmin}} · <span class="pill brand">superadministrator</span>{{end}}</p>
+<section class="card stack"><h2>Twoje dane</h2><p>Eksport obejmuje dane konta, członkostwa, własne sprawy i wpisy, ostatnie 500 powiadomień oraz urządzenia bez kluczy push. Plik może zawierać prywatne informacje.</p><div><a class="btn" href="/konto/dane">Pobierz moje dane (JSON)</a></div><p>W sprawie usunięcia konta skontaktuj się z administratorem danych. Sprawy i wpisy pozostają w historii wspólnoty po anonimizacji.</p></section>
 <h2>Twoje wspólnoty</h2>
 {{if .Data.Rows}}
 <div class="stack">

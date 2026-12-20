@@ -59,6 +59,12 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.equal(await contactNoJS.locator('#contact-form').getAttribute('action'),'https://formspree.io/f/mvkrwpwv');
     await contactNoJS.close();
     const initial=await browser.newPage(); await login(initial,'jan@example.com');
+    await initial.goto(url+'/konto?lista=1');
+    assert.ok(await initial.getByRole('link',{name:'Pobierz moje dane (JSON)'}).isVisible());
+    const exported=await initial.request.get(url+'/konto/dane');
+    assert.equal(exported.status(),200);
+    const exportedData=await exported.json();
+    assert.equal(exportedData.account.email,'jan@example.com');
     const janState=await initial.context().storageState(); await initial.close();
     for (const width of [320,390,768,1280]) {
       const page = await browser.newPage({viewport:{width,height:844}, colorScheme:width===768?'dark':'light', storageState:janState});
@@ -368,12 +374,53 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await revoked.goto(url+'/slowackiego2/sprawy/1'); await revoked.locator('.live.on').waitFor({timeout:15000});
     await revoked.locator('textarea[name=body]').fill('Tekst w chwili utraty dostępu');
     const blocking=await browser.newPage({storageState:adminState}); await blocking.goto(url+'/slowackiego2/admin');
+    await blocking.getByRole('button',{name:'Utwórz zaproszenie'}).click();
+    const inviteLink=blocking.getByRole('textbox',{name:'Link zaproszenia'});
+    await inviteLink.waitFor();
+    const inviteUrl=await inviteLink.inputValue();
+    const inviteCode=inviteUrl.split('/').pop();
+    const invitePage=await browser.newPage({javaScriptEnabled:false});
+    await invitePage.goto(inviteUrl);
+    assert.equal(await invitePage.locator('input[name=invite]').inputValue(),inviteCode);
+    await invitePage.getByRole('button',{name:'Załóż konto'}).click();
+    assert.equal(await invitePage.locator('input[name=invite]').inputValue(),inviteCode);
+    await blocking.getByRole('button',{name:'Pokaż statusy zaproszeń'}).click();
+    await blocking.getByRole('button',{name:'Unieważnij zaproszenie'}).waitFor();
+    await blocking.getByRole('button',{name:'Unieważnij zaproszenie'}).click();
+    await blocking.getByRole('button',{name:'Potwierdź unieważnienie'}).click();
+    await blocking.getByText(/unieważnione · użycia/).waitFor();
+    const revokedInvite=await invitePage.goto(inviteUrl); assert.equal(revokedInvite.status(),410);
+    await invitePage.close();
+    await blocking.getByRole('button',{name:'Sprawdź gotowość'}).click();
+    await blocking.getByText('Przed uruchomieniem pozostały wymagane kroki.').waitFor();
+    assert.ok(await blocking.getByText(/Do zrobienia: Test korespondencji/).isVisible());
+    await blocking.getByRole('button',{name:'Pokaż statystyki'}).click();
+    await blocking.getByRole('link',{name:'Pobierz dane zagregowane (CSV)'}).waitFor();
+    assert.ok(await blocking.getByRole('rowheader',{name:'Pierwsza odpowiedź'}).isVisible());
+    assert.ok(await blocking.getByText(/Pominięto prywatne/).isVisible());
+    await blocking.getByRole('button',{name:'Sprawdź kondycję'}).click();
+    await blocking.getByText(/Brak danych o kopii zapasowej/).waitFor();
+    assert.ok(await blocking.getByText(/Kolejka: oczekuje/).isVisible());
     await blocking.locator('tr').filter({hasText:'Piotr Sowa'}).getByRole('button',{name:'Zablokuj'}).click();
     await blocking.getByRole('button',{name:'Potwierdzam'}).click();
     await revoked.getByText('Połączenie na żywo przerwane.',{exact:false}).waitFor({timeout:15000});
     assert.equal(await revoked.locator('textarea[name=body]').inputValue(),'Tekst w chwili utraty dostępu');
     await revoked.goto(url+'/slowackiego2/sprawy/1');
     assert.ok(await revoked.getByRole('heading',{name:'Konto zablokowane'}).isVisible());
+    await blocking.goto(url+'/slowackiego2/admin/dziennik');
+    assert.ok(await blocking.getByRole('heading',{name:'Historia działań administratorów'}).isVisible());
+    assert.ok(await blocking.getByRole('heading',{name:'Zablokowanie konta'}).first().isVisible());
+    assert.ok(await blocking.getByText('Piotr Sowa',{exact:false}).first().isVisible());
+    await blocking.goto(url+'/slowackiego2/admin');
+    const janRow=blocking.locator('tr').filter({hasText:'Jan Kowalski'});
+    await janRow.getByText('Zmień lokal lub rolę').click();
+    await janRow.locator('input[name=unit]').fill('2');
+    await janRow.locator('select[name=role]').selectOption('owner');
+    await janRow.getByRole('button',{name:'Sprawdź skutki zmiany'}).click();
+    assert.ok(await blocking.getByRole('heading',{name:/Potwierdź działanie/}).isVisible());
+    assert.ok(await blocking.getByText('Lokal 12 → 2',{exact:false}).isVisible());
+    await blocking.getByRole('button',{name:'Potwierdzam'}).click();
+    assert.ok(await blocking.locator('tr').filter({hasText:'Jan Kowalski'}).getByText('2',{exact:true}).isVisible());
     await blocking.close(); await revoked.close();
     execFileSync('python3',[path.join(__dirname,'large-fixture.py'),env.DATABASE_PATH]);
     const large=await browser.newPage({viewport:{width:320,height:844},storageState:janState});
@@ -402,6 +449,8 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await large.getByRole('button',{name:'Szukaj'}).click();
     assert.equal(await large.locator('.issue').count(),1);
     assert.ok(await large.getByText('Najstarsza unikalna sprawa testowa').isVisible());
+    const oldestHref=await large.locator('.issue .title').getAttribute('href');
+    const oldestNumber=Number(oldestHref.match(/\/sprawy\/(\d+)/)[1]);
     await large.goto(url+'/slowackiego2/sprawy/1');
     assert.ok(await large.getByText('Długi wpis testowy 119:',{exact:false}).isVisible());
     await noOverflow(large);
@@ -465,6 +514,16 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.equal(await repaired.count(),1); assert.equal(await repaired.getAttribute('id'),originalEntry);
     assert.ok(await repaired.getByText('Symulacja: nic nie wysłano',{exact:false}).isVisible());
     await missing.close();
+    await t.test('U14: brak potwierdzonej wysyłki nie uruchamia progów oczekiwania', {todo:'B14: oczekiwanie zaczyna się przed potwierdzeniem SMTP'}, async () => {
+      const history=await browser.newPage({storageState:janState});
+      try {
+        const response=await history.request.get(url+'/slowackiego2/sprawy/'+oldestNumber+'/przypomnienia');
+        assert.equal(response.status(),200);
+        const data=await response.json();
+        assert.equal(data.can_nudge,false,'nie należy proponować ponaglenia przed potwierdzeniem dostarczenia');
+        assert.equal(data.level,0,'nie należy naliczać progów oczekiwania przed potwierdzeniem dostarczenia');
+      } finally { await history.close(); }
+    });
     await t.test('U02: historyczne powiadomienie nie ujawnia prywatnej sprawy administratorowi', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
