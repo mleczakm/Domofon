@@ -38,7 +38,7 @@ Skrypt zapyta o ścieżkę (`~/.ssh/domofon_deploy`) i wyśle plik do GitHuba.
 ## 3. Cytrus: `CYTRUS_API_TOKEN`
 
 Klucz API mikr.us: <https://mikr.us/panel/?a=api> (ten sam co w radzymin). Wdrożenie samo dodaje
-domenę `domofon.mleczki.pl` w Cytrusie na port 8086.
+domenę `domofon.mleczki.pl` w Cytrusie na port 8089.
 
 ## 4. Cloudflare: `CLOUDFLARE_API_TOKEN`
 
@@ -67,8 +67,9 @@ read -rsp "Token: " T; echo; curl -s -H "Authorization: Bearer $T" https://api.c
 W panelu mikr.us, w usłudze Outsider:
 
 1. Dodaj domenę `domofon.mleczki.pl` i skrzynkę `sprawy@domofon.mleczki.pl`; hasło skrzynki to `SMTP_PASSWORD`.
-2. Panel pokaże rekordy DNS. **Rekord DKIM** (selektor i wartość `v=DKIM1; k=rsa; p=…`) wpisz do
-   `ansible/group_vars/all.yml` jako `dkim_selector` i `dkim_value` (klucz publiczny, może być w repo).
+2. Panel pokaże rekordy DNS. **Rekord DKIM** (selektor i wartość `v=DKIM1; k=rsa; p=…`) to klucz publiczny,
+   więc trafia do zmiennych repozytorium (nie sekretów) `OUTSIDER_DKIM_SELECTOR` i `OUTSIDER_DKIM_VALUE`;
+   skrypt o nie zapyta, a wdrożenie opublikuje rekord w Cloudflare.
    **Rekordów MX Outsidera nie dodawaj**: pocztę przychodzącą odbiera Cloudflare.
    Jeśli Outsider wymaga rekordu weryfikacyjnego TXT, dodaj go w Cloudflare albo daj znać, dopiszę go do Ansible.
 3. Test logowania SMTP (bez wysyłania maila):
