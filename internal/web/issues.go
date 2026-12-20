@@ -908,6 +908,22 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	p := *m
 	p.FollowNew, p.EmailReply, p.EmailNew, p.EmailComment, p.EmailStatus = on("follow_new"), on("email_reply"), on("email_new"), on("email_comment"), on("email_status")
 	p.NotifyScheduled, p.EmailScheduled, p.NotifySent, p.EmailSent = on("notify_scheduled"), on("email_scheduled"), on("notify_sent"), on("email_sent")
+	// the digest settings are read only when the form sends them
+	if v, sent := r.PostForm["digest"]; sent && len(v) > 0 {
+		if v[0] != "off" && v[0] != "daily" {
+			http.Error(w, "Nieznany tryb skrótu.", http.StatusUnprocessableEntity)
+			return
+		}
+		p.Digest = v[0]
+	}
+	if v := strings.TrimSpace(r.PostFormValue("digest_hour")); v != "" {
+		h, err := strconv.Atoi(v)
+		if err != nil || h < 6 || h > 20 {
+			http.Error(w, "Godzina skrótu to liczba od 6 do 20.", http.StatusUnprocessableEntity)
+			return
+		}
+		p.DigestHour = h
+	}
 	if err := s.Store.UpdatePrefs(ctx, p); err != nil {
 		s.fail(w, r, err)
 		return

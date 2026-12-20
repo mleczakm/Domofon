@@ -119,7 +119,10 @@ type Membership struct {
 	EmailScheduled  bool
 	NotifySent      bool
 	EmailSent       bool
-	CreatedAt       time.Time
+	// Digest is "off" or "daily": with "daily", e-mails of events go into one message a day sent at DigestHour (Warsaw).
+	Digest     string
+	DigestHour int
+	CreatedAt  time.Time
 }
 
 // Approved reports whether the member has full access.
@@ -138,7 +141,7 @@ func RoleLabel(role string) string {
 	return role
 }
 
-const membershipCols = `id, tenant_id, user_id, unit, role, status, is_admin, reject_reason, follow_new, email_reply, email_new, email_comment, email_status, notify_scheduled, email_scheduled, notify_sent, email_sent, created_at`
+const membershipCols = `id, tenant_id, user_id, unit, role, status, is_admin, reject_reason, follow_new, email_reply, email_new, email_comment, email_status, notify_scheduled, email_scheduled, notify_sent, email_sent, digest, digest_hour, created_at`
 
 // memberScan collects the columns of membershipCols; call done after Scan.
 type memberScan struct {
@@ -152,7 +155,7 @@ func (x *memberScan) dest() []any {
 	m := x.m
 	return []any{&m.ID, &m.TenantID, &m.UserID, &m.Unit, &m.Role, &m.Status, &m.IsAdmin, &m.RejectReason,
 		&m.FollowNew, &m.EmailReply, &m.EmailNew, &m.EmailComment, &m.EmailStatus,
-		&m.NotifyScheduled, &m.EmailScheduled, &m.NotifySent, &m.EmailSent, &x.created}
+		&m.NotifyScheduled, &m.EmailScheduled, &m.NotifySent, &m.EmailSent, &m.Digest, &m.DigestHour, &x.created}
 }
 
 func (x *memberScan) done() { x.m.CreatedAt = ParseTime(x.created) }
@@ -263,9 +266,9 @@ func (s *Store) SetMemberAdmin(ctx context.Context, tenantID, userID int64, on b
 // UpdatePrefs stores notification preferences of a membership.
 func (s *Store) UpdatePrefs(ctx context.Context, m Membership) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE memberships SET follow_new = ?, email_reply = ?, email_new = ?, email_comment = ?, email_status = ?,
-		notify_scheduled = ?, email_scheduled = ?, notify_sent = ?, email_sent = ? WHERE id = ? AND tenant_id = ?`,
+		notify_scheduled = ?, email_scheduled = ?, notify_sent = ?, email_sent = ?, digest = ?, digest_hour = ? WHERE id = ? AND tenant_id = ?`,
 		m.FollowNew, m.EmailReply, m.EmailNew, m.EmailComment, m.EmailStatus,
-		m.NotifyScheduled, m.EmailScheduled, m.NotifySent, m.EmailSent, m.ID, m.TenantID)
+		m.NotifyScheduled, m.EmailScheduled, m.NotifySent, m.EmailSent, orDefault(m.Digest, "off"), clampHour(m.DigestHour), m.ID, m.TenantID)
 	return err
 }
 
@@ -370,4 +373,11 @@ func (s *Store) Superadmins(ctx context.Context) ([]User, error) {
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+func clampHour(h int) int {
+	if h < 6 || h > 20 {
+		return 8
+	}
+	return h
 }

@@ -228,6 +228,9 @@ func (s *Store) cleanupDrafts(ctx context.Context) error {
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM drafts WHERE updated_at < ?`, Format(s.Now().Add(-DraftTTL))); err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM submissions WHERE created_at < ?`, Format(s.Now().Add(-SubmissionTTL)))
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM submissions WHERE created_at < ?`, Format(s.Now().Add(-SubmissionTTL))); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM digest_items WHERE sent_at IS NOT NULL AND sent_at < ?`, Format(s.Now().Add(-30*24*time.Hour)))
 	return err
 }

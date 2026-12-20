@@ -178,6 +178,11 @@ func (s *Store) DecideMember(ctx context.Context, tenantID, membershipID int64, 
 		status, reason, by, s.ts(), membershipID, tenantID); err != nil {
 		return Membership{}, err
 	}
+	if status != "approved" { // no more digest for somebody who lost access
+		if _, err := tx.ExecContext(ctx, `DELETE FROM digest_items WHERE tenant_id = ? AND user_id = ? AND sent_at IS NULL`, tenantID, userID); err != nil {
+			return Membership{}, err
+		}
+	}
 	var target User
 	if err := tx.QueryRowContext(ctx, `SELECT id, first_name, last_name FROM users WHERE id = ?`, userID).Scan(&target.ID, &target.FirstName, &target.LastName); err != nil {
 		return Membership{}, err

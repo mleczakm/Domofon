@@ -163,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/sprawy/{n}/wiadomosci/{id}/ponow", s.retryMessage)
 			r.Get("/ustawienia", s.settings)
 			r.Post("/ustawienia", s.saveSettings)
+			r.Get("/ustawienia/skrot", s.digestPreview)
 			r.Get("/powiadomienia", s.notifications)
 			r.Post("/powiadomienia/przeczytane", s.markRead)
 			r.Get("/zdarzenia", s.events)
