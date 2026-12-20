@@ -86,6 +86,29 @@ func run(log *slog.Logger, args []string) error {
 		return superadmin(ctx, st, args)
 	case "dev-seed":
 		return devSeed(ctx, cfg, st)
+	case "restore-check":
+		if len(args) != 1 {
+			return errors.New("usage: domofon restore-check <backup>")
+		}
+		rep, err := store.RestoreCheck(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("integrity: %s, foreign key problems: %d, attachments read: %d/%d\n", rep.Integrity, rep.ForeignKeyIssues, rep.AttachmentsRead, rep.Attachments)
+		for _, p := range rep.Problems {
+			fmt.Println("problem:", p)
+		}
+		if !rep.OK() {
+			return errors.New("the backup did not pass the check")
+		}
+		return nil
+	case "retention-preview":
+		n, err := st.PurgeRawMail(ctx, cfg.RawMailRetentionDays, true)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("raw messages that would be emptied (older than %d days): %d\n", cfg.RawMailRetentionDays, n)
+		return nil
 	case "demo-reset":
 		if err := st.ResetDemo(ctx); err != nil {
 			return err
@@ -134,6 +157,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.S
 	go srv.RunJobs(ctx)
 	go srv.RunReminders(ctx)
 	go srv.RunDigest(ctx)
+	go srv.RunRetention(ctx)
 	go srv.RunAnnouncements(ctx)
 	go func() {
 		t := time.NewTicker(time.Hour)
