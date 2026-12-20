@@ -624,6 +624,12 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await residentAnnouncements.getByRole('heading',{name:'Testowy przegląd instalacji'}).waitFor();
     await announcementsResident.setViewportSize({width:320,height:844}); await noOverflow(announcementsResident);
     await announcementsResident.setViewportSize({width:1280,height:720});
+    const noticePage=await browser.newPage({storageState:janState});
+    await noticePage.goto(url+'/slowackiego2/powiadomienia');
+    await noticePage.getByRole('link',{name:/Ogłoszenie: Testowy przegląd instalacji/}).click();
+    await noticePage.getByRole('heading',{name:'Testowy przegląd instalacji'}).waitFor();
+    assert.match(noticePage.url(),/\/slowackiego2\/ogloszenia$/,'powiadomienie o ogłoszeniu prowadzi do czytelnej strony ogłoszeń');
+    await noticePage.close();
     await draftAnnouncement.getByText('Edytuj ogłoszenie').click();
     assert.equal(await draftAnnouncement.getByLabel('Odbiorcy ogłoszenia').count(),0);
     assert.equal(await draftAnnouncement.getByLabel('Wygaśnięcie ogłoszenia (czas Warszawy)').inputValue(),'2099-12-31T12:30');
@@ -720,6 +726,48 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(response.status(),200, 'anonimizacja konta testowego powinna się zakończyć');
         const body=execFileSync('python3',[fixture,env.DATABASE_PATH,'read',id],{encoding:'utf8'}).trim();
         assert.equal(body,'Niezależna wzmianka o osobie Jan Kowalski.', 'niezależny wpis innej osoby nie powinien zostać zmieniony');
+      } finally { await page.close(); }
+    });
+    await t.test('U18: zmiana najemcy wymaga podglądu i potwierdzenia po stronie serwera', async () => {
+      const page=await browser.newPage({storageState:adminState});
+      try {
+        await page.goto(url+'/slowackiego2/admin');
+        const section=page.locator('[data-tenant-change]');
+        await section.waitFor();
+        await section.getByLabel('Numer lokalu').fill('27');
+        await section.getByRole('button',{name:'Pokaż, kogo to dotyczy'}).click();
+        await section.getByRole('button',{name:'Potwierdzam zmianę najemcy'}).waitFor();
+        await section.getByRole('button',{name:'Potwierdzam zmianę najemcy'}).click();
+        await section.getByText('Zapisano.',{exact:false}).waitFor();
+        await section.getByLabel('Numer lokalu').fill('404');
+        await section.getByRole('button',{name:'Pokaż, kogo to dotyczy'}).click();
+        await section.getByText('Nie znaleziono takiego lokalu',{exact:false}).waitFor();
+      } finally { await page.close(); }
+    });
+    await t.test('U19: strona główna nie oferuje demonstracji przy wyłączonym DEMO_ENABLED', async () => {
+      const page=await browser.newPage();
+      try { await page.goto(url+'/'); assert.equal(await page.getByRole('button',{name:'Wypróbuj demo'}).count(),0); } finally { await page.close(); }
+    });
+    await t.test('U23: samoobsługowe usunięcie konta wymaga hasła, podglądu skutków i potwierdzenia', async () => {
+      const page=await browser.newPage();
+      try {
+        await login(page,'tomasz@example.com');
+        await page.goto(url+'/konto?lista=1');
+        const box=page.locator('[data-delete-account]');
+        await box.waitFor();
+        await box.getByLabel('Aktualne hasło').fill('zle-haslo');
+        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
+        await box.getByText('Podaj swoje aktualne hasło.').waitFor();
+        await box.getByLabel('Aktualne hasło').fill('domofon-dev-haslo');
+        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
+        await box.getByText('nie da się go odzyskać',{exact:false}).waitFor();
+        const go=box.getByRole('button',{name:'Usuń moje konto'});
+        assert.equal(await go.isDisabled(),true);
+        await box.getByLabel('Rozumiem',{exact:false}).check();
+        await go.click();
+        await page.waitForURL(url+'/');
+        await login(page,'tomasz@example.com');
+        assert.match(page.url(),/logowanie/,'zanonimizowane konto nie może się zalogować');
       } finally { await page.close(); }
     });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }

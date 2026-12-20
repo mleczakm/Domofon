@@ -10,7 +10,7 @@
 <div class="copy">
 <h1>Sprawy wspólnoty do zarządcy. Odpowiedzi widzą wszyscy zainteresowani.</h1>
 <p class="lead">Mieszkańcy zgłaszają usterki i pytania w jednym miejscu. Zarządca dostaje zwykły e-mail i odpowiada ze swojej skrzynki, a odpowiedź od razu trafia do autora i sąsiadów, którzy obserwują sprawę.</p>
-<div class="row"><a class="btn primary big" href="#kontakt">Chcę Domofon dla swojej wspólnoty</a><a class="btn big" href="#jak">Zobacz, jak działa</a></div>
+<div class="row"><a class="btn primary big" href="#kontakt">Chcę Domofon dla swojej wspólnoty</a><a class="btn big" href="#jak">Zobacz, jak działa</a>{{if .DemoEnabled}}<form method="post" action="/demo/start">{{template "csrf" .CSRF}}<button class="btn big" type="submit">Wypróbuj demo</button></form>{{end}}</div>
 </div>
 <div class="demo" aria-label="Przykładowa sprawa">
 <div class="card stack" style="gap:6px;padding:14px 16px"><div><span class="pill waiting">Czeka na odpowiedź</span></div><b style="font-family:var(--display);font-size:17px">Nie domyka się brama garażowa</b><span class="muted">Piotr S. · lok. 27 · popierają 3 lokale</span></div>
