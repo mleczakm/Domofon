@@ -3,7 +3,7 @@
 <h1>Nowa sprawa do zarządcy</h1>
 <p class="muted">Sprawa pójdzie e-mailem do zarządcy wspólnoty w wybranym terminie. Odpowiedź zobaczysz tutaj i dostaniesz powiadomienie.</p>
 {{if .Data.Errors}}<div class="notice" role="alert" tabindex="-1" data-error-summary>Sprawdź poprawność formularza. Wpisane dane zostały zachowane.</div>{{end}}
-<form method="post" action="/{{.Tenant.Slug}}/sprawy/nowa" class="stack">{{template "csrf" .CSRF}}
+<form method="post" action="/{{.Tenant.Slug}}/sprawy/nowa" class="stack" data-single-submit>{{template "csrf" .CSRF}}
 <div class="field"><label for="title">Tytuł</label><input id="title" name="title" maxlength="140" required value="{{.Data.Title}}" placeholder="Np. Cieknący dach nad klatką B"{{with .Data.Errors.title}} aria-invalid="true" aria-describedby="title-error"{{end}}>{{with .Data.Errors.title}}<span class="error" id="title-error">{{.}}</span>{{end}}</div>
 <div class="row" style="align-items:flex-start">
 <div class="field" style="flex:1 1 220px"><label for="category">Kategoria</label><select id="category" name="category">{{$c := .Data.Category}}{{range categories}}<option value="{{.Key}}"{{if eq .Key $c}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>

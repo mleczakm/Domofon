@@ -22,6 +22,15 @@
   var delaySelect = document.querySelector("[data-delay] select");
   if (delaySelect) delaySelect.addEventListener("change", updateKind);
   updateKind();
+  document.querySelectorAll("form[data-single-submit]").forEach(function (form) {
+    var submitting = false;
+    form.addEventListener("submit", function (event) {
+      if (submitting) { event.preventDefault(); return; }
+      submitting = true;
+      setTimeout(function () { form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled = true; }); }, 0);
+    });
+    window.addEventListener("pageshow", function () { submitting = false; form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled = false; }); });
+  });
   var summary = document.querySelector("[data-error-summary]");
   if (summary) summary.focus();
   var newDelay = document.querySelector("[data-new-delay]");

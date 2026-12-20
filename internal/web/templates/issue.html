@@ -9,7 +9,7 @@
 <div class="timeline">
 <div id="timeline" class="stack">{{template "timeline" .}}</div>
 {{if ne $i.Status "closed"}}<section class="card stack" aria-label="Dodaj wpis">
-<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack">{{template "csrf" .CSRF}}
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack" data-single-submit>{{template "csrf" .CSRF}}
 {{if $d.CanWrite}}
 <div class="kinds" role="radiogroup" aria-label="Rodzaj wpisu">
 <label><input type="radio" name="kind" value="to_manager" checked>Wiadomość do zarządcy</label>
@@ -74,7 +74,7 @@
 {{if eq .State "scheduled"}}
 {{if or (eq .AuthorID $me) $admin}}
 <div class="row">
-<form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wyslij">{{template "csrf" $csrf}}<button class="btn primary" type="submit">Wyślij teraz</button></form>
+{{if ne $.Data.Issue.Status "closed"}}<form data-single-submit method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wyslij">{{template "csrf" $csrf}}<button class="btn primary" type="submit">Wyślij teraz</button></form>{{end}}
 <form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wycofaj">{{template "csrf" $csrf}}<button class="btn danger" type="submit">Wycofaj</button></form>
 </div>
 {{end}}

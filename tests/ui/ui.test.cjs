@@ -46,6 +46,19 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
       assert.match(await page.locator('[data-list-return]').getAttribute('href'),/q=brama/);
       await page.close();
     }
+    const prototype=await browser.newPage({viewport:{width:390,height:844}});
+    await prototype.goto('file://'+path.join(__dirname,'prototyp-integracji.html'));
+    await prototype.getByRole('button',{name:'Sprawdź przykładowy import'}).click();
+    assert.match(await prototype.locator('#message').innerText(),/Dodano: 2.*Konflikty: 1/);
+    await prototype.getByRole('button',{name:'Ponów próbę'}).click();
+    assert.match(await prototype.locator('#message').innerText(),/Dodano: 0.*Konflikty: 1/);
+    await prototype.close();
+    const keyboard=await browser.newPage({viewport:{width:1280,height:844},colorScheme:'dark'});
+    await login(keyboard,'jan@example.com'); await keyboard.goto(url+'/slowackiego2/');
+    const menu=keyboard.locator('.account-menu summary'); await menu.focus(); await keyboard.keyboard.press('Enter');
+    assert.equal(await keyboard.locator('.account-menu').evaluate(e=>e.open),true);
+    await keyboard.keyboard.press('Escape'); assert.equal(await keyboard.locator('.account-menu').evaluate(e=>e.open),false);
+    await keyboard.evaluate(()=>document.body.style.zoom='2'); await noOverflow(keyboard); await keyboard.close();
     const admin=await browser.newPage({viewport:{width:320,height:844}});
     await login(admin,'admin@example.com'); await admin.goto(url+'/slowackiego2/admin'); await noOverflow(admin);
     assert.equal(await admin.getByRole('button',{name:'Akceptuj'}).count(),2);
@@ -66,6 +79,13 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.ok(await jan.locator('textarea[name=body]').isVisible());
     await jan.getByRole('button',{name:'Potwierdź zamknięcie'}).click();
     assert.equal(await jan.locator('textarea[name=body]').count(),0);
+    await jan.goto(url+'/slowackiego2/sprawy/nowa');
+    await jan.locator('#title').fill('Testowa lampa na klatce');
+    await jan.locator('#body').fill('Proszę o sprawdzenie testowej lampy na klatce.');
+    await jan.locator('#delay').selectOption('24h');
+    await jan.getByRole('button',{name:'Zaplanuj wysyłkę'}).click();
+    assert.ok(await jan.getByRole('heading',{name:/Testowa lampa na klatce/}).isVisible());
+    assert.ok(await jan.getByText('Zaplanowana',{exact:false}).first().isVisible());
     await jan.close(); await piotr.close();
     const pending=await browser.newPage(); await login(pending,'ewa@example.com'); await pending.goto(url+'/slowackiego2/oczekiwanie');
     assert.ok(await pending.getByText('Twoje zgłoszenie czeka na akceptację',{exact:false}).isVisible()); await pending.close();
