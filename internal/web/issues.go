@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -102,7 +103,7 @@ func (s *Server) issueList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	counts, err := s.Store.IssueCounts(ctx, t.ID, u.ID, f.Admin)
+	counts, err := s.Store.IssueCounts(ctx, t.ID, u.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -162,7 +163,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		told = s.notify(ctx, event{Kind: "scheduled", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
 		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(when)))
 	} else {
-		s.setFlash(w, "Sprawa wysłana do zarządcy. Dostaniesz powiadomienie, gdy odpowie.")
+		s.setFlash(w, "Sprawa przekazana do wysyłki. Dostaniesz powiadomienie, gdy serwer pocztowy ją przyjmie, i gdy zarządca odpowie.")
 	}
 	s.notify(ctx, event{Kind: "new_issue", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, told)
 	if f.Delay == "now" {
@@ -179,7 +180,7 @@ func (s *Server) loadIssue(w http.ResponseWriter, r *http.Request) (store.Issue,
 		s.notFound(w, r)
 		return store.Issue{}, false
 	}
-	issue, err := s.Store.Issue(ctx, tenantFrom(ctx).ID, n, userFrom(ctx).ID, isAdmin(ctx))
+	issue, err := s.Store.Issue(ctx, tenantFrom(ctx).ID, n, userFrom(ctx).ID)
 	if err != nil {
 		if isNotFound(err) {
 			s.notFound(w, r)
@@ -199,6 +200,11 @@ type issueData struct {
 	IsAuthor  bool
 	Manager   string
 	Followers int
+
+	Closed        bool // no new messages; reopen first
+	PendingCount  int  // messages to the manager that wait to go out (scheduled, queued, retrying)
+	InFlightCount int  // of them, being handed to the mail server right now
+	FailedCount   int  // messages that could not be sent
 }
 
 func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
@@ -213,18 +219,36 @@ func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	_ = s.Store.MarkRead(ctx, t.ID, u.ID, issue.ID)
+	fragment := r.URL.Query().Get("fragment") == "timeline"
+	if !fragment { // a live refresh of the timeline must not mark anything as read in the background
+		_ = s.Store.MarkRead(ctx, t.ID, u.ID, issue.ID)
+	}
 	followers, _ := s.Store.Followers(ctx, t.ID, issue.ID)
 	manager := ""
 	if ms := t.Managers(); len(ms) > 0 {
 		manager = ms[0]
 	}
 	d := issueData{Issue: issue, Entries: entries, IsAuthor: issue.AuthorID == u.ID, Manager: manager, Followers: len(followers), Delay: t.SendDelay}
-	d.CanWrite = d.IsAuthor || isAdmin(ctx)
+	d.CanWrite = (d.IsAuthor || isAdmin(ctx)) && !issue.Closed()
+	d.Closed = issue.Closed()
+	for _, e := range entries {
+		if e.Kind != "to_manager" {
+			continue
+		}
+		if e.Pending() {
+			d.PendingCount++
+		}
+		if e.InFlight {
+			d.InFlightCount++
+		}
+		if e.State == "failed" {
+			d.FailedCount++
+		}
+	}
 	v := s.view(w, r, fmt.Sprintf("#%d %s", issue.Number, issue.Title), d)
 	v.Nav = "issues"
 	v.Issue = issue.Number
-	if r.URL.Query().Get("fragment") == "timeline" {
+	if fragment {
 		s.renderBlock(w, "issue.html", "timeline", v)
 		return
 	}
@@ -239,6 +263,11 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number)
+	if issue.Closed() {
+		s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
 	body := strings.TrimSpace(r.PostFormValue("body"))
 	if n := len([]rune(body)); n < 2 || n > 10000 {
 		s.setFlash(w, "Wpis jest pusty albo za długi.")
@@ -267,6 +296,11 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 	choice := formDelay(r, t.SendDelay)
 	when := sendAt(choice, s.Store.Now())
 	entry, err := s.Store.ScheduleMessage(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when)
+	if errors.Is(err, store.ErrClosed) {
+		s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -276,7 +310,7 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		s.setFlash(w, fmt.Sprintf("Wiadomość wyjdzie do zarządcy %s. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić sprzeciw.", sendTime(when)))
 	} else {
 		s.DispatchDue(ctx)
-		s.setFlash(w, "Wiadomość wysłana do zarządcy.")
+		s.setFlash(w, "Wiadomość przekazana do wysyłki. Zobaczysz potwierdzenie, gdy serwer pocztowy ją przyjmie.")
 	}
 	http.Redirect(w, r, back+"#wpis-"+strconv.FormatInt(entry.ID, 10), http.StatusSeeOther)
 }
@@ -296,12 +330,16 @@ func (s *Server) messageFromURL(w http.ResponseWriter, r *http.Request) (store.I
 	return issue, entry, true
 }
 
-// react records support or objection to a scheduled message.
+// react records support or objection to a scheduled message. A vote concerns this message only.
 func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
 	issue, entry, ok := s.messageFromURL(w, r)
 	if !ok {
+		return
+	}
+	if issue.Visibility == "private" { // no neighbour actions on a private issue
+		s.notFound(w, r)
 		return
 	}
 	back := fmt.Sprintf("/%s/sprawy/%d#wpis-%d", t.Slug, issue.Number, entry.ID)
@@ -322,15 +360,24 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 	if r := []rune(reason); len(r) > 500 {
 		reason = string(r[:500])
 	}
+	if kind != "object" {
+		reason = ""
+	}
+	before, err := s.Store.ReactionOf(ctx, entry.ID, u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if err := s.Store.SetReaction(ctx, t.ID, issue.ID, entry.ID, u.ID, kind, reason); err != nil {
 		if isNotFound(err) {
-			s.notFound(w, r)
+			s.setFlash(w, "Ta wiadomość została już wysłana albo wycofana.")
+			http.Redirect(w, r, back, http.StatusSeeOther)
 			return
 		}
 		s.fail(w, r, err)
 		return
 	}
-	if kind == "object" && entry.Mine != "object" {
+	if kind == "object" && before != "object" {
 		label := u.ShortName()
 		if m := memberFrom(ctx); m != nil {
 			label += " (lok. " + m.Unit + ")"
@@ -342,7 +389,7 @@ func (s *Server) react(w http.ResponseWriter, r *http.Request) {
 		}
 		s.notify(ctx, event{Kind: "objection", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID, Actor: label}, nil)
 	} else {
-		s.Hub.Broadcast(t.ID, "issue", map[string]any{"number": issue.Number})
+		s.Hub.Issue(t.ID, issue)
 	}
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }
@@ -364,12 +411,12 @@ func (s *Server) sendNow(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if moved {
 		s.DispatchDue(ctx)
-		s.setFlash(w, "Wiadomość wysłana do zarządcy.")
+		s.setFlash(w, "Wiadomość przekazana do wysyłki.")
 	}
 	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d#wpis-%d", t.Slug, issue.Number, entry.ID), http.StatusSeeOther)
 }
 
-// withdraw cancels a scheduled message.
+// withdraw cancels a message that has not gone out (scheduled, queued, retrying or failed).
 func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
@@ -381,16 +428,79 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Wycofać może autor wiadomości albo administrator.", http.StatusForbidden)
 		return
 	}
-	done, err := s.Store.WithdrawMessage(ctx, t.ID, issue.ID, entry.ID)
+	res, err := s.Store.WithdrawMessage(ctx, t.ID, issue.ID, entry.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if done {
+	switch res {
+	case store.Withdrawn:
 		s.setFlash(w, "Wiadomość wycofana, zarządca jej nie dostanie.")
-		s.Hub.Broadcast(t.ID, "issue", map[string]any{"number": issue.Number})
+		s.Hub.Issue(t.ID, issue)
+	case store.WithdrawInFlight:
+		s.setFlash(w, "Wiadomość jest właśnie wysyłana, nie można jej już wycofać.")
+	default:
+		s.setFlash(w, "Tej wiadomości nie da się już wycofać.")
 	}
 	http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number), http.StatusSeeOther)
+}
+
+// retryMessage sends a failed message again (action=resend), or records that a person verified an
+// uncertain one reached the manager (action=mark_sent). An uncertain message needs confirm=1.
+func (s *Server) retryMessage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	issue, entry, ok := s.messageFromURL(w, r)
+	if !ok {
+		return
+	}
+	if entry.AuthorID != u.ID && !isAdmin(ctx) {
+		http.Error(w, "Ponowić może autor wiadomości albo administrator.", http.StatusForbidden)
+		return
+	}
+	back := fmt.Sprintf("/%s/sprawy/%d#wpis-%d", t.Slug, issue.Number, entry.ID)
+	confirm := r.PostFormValue("confirm") == "1"
+	if r.PostFormValue("action") == "mark_sent" {
+		if !confirm {
+			s.setFlash(w, "Potwierdź, że zarządca dostał tę wiadomość.")
+			http.Redirect(w, r, back, http.StatusSeeOther)
+			return
+		}
+		done, err := s.Store.MarkDelivered(ctx, t.ID, issue.ID, entry.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if done {
+			s.setFlash(w, "Zapisano, że wiadomość doszła do zarządcy.")
+			s.Hub.Issue(t.ID, issue)
+		}
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+	to, code := s.managerAddress(*t)
+	if code != "" {
+		s.setFlash(w, "Wspólnota nie ma poprawnego adresu zarządcy. Popraw go w ustawieniach.")
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+	switch err := s.Store.RetryMessage(ctx, t.ID, issue.ID, entry.ID, to, confirm); {
+	case errors.Is(err, store.ErrNeedsConfirm):
+		s.setFlash(w, "Nie wiadomo, czy ta wiadomość doszła. Sprawdź to u zarządcy i potwierdź, zanim wyślesz ją ponownie.")
+	case errors.Is(err, store.ErrNotFailed):
+		s.setFlash(w, "Ta wiadomość nie wymaga ponowienia.")
+	case errors.Is(err, store.ErrClosed):
+		s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby wysłać wiadomość.")
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	default:
+		s.DispatchDue(ctx)
+		s.wakeSender()
+		s.setFlash(w, "Wiadomość wróciła do wysyłki.")
+		s.Hub.Issue(t.ID, issue)
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 func (s *Server) toggleFollow(w http.ResponseWriter, r *http.Request) {
@@ -412,6 +522,10 @@ func (s *Server) toggleSupport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if issue.Visibility == "private" { // no neighbour actions on a private issue
+		s.notFound(w, r)
+		return
+	}
 	if issue.AuthorID == userFrom(ctx).ID {
 		s.backTo(w, r, issue)
 		return
@@ -420,7 +534,7 @@ func (s *Server) toggleSupport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.Hub.Broadcast(tenantFrom(ctx).ID, "issue", map[string]any{"number": issue.Number})
+	s.Hub.Issue(tenantFrom(ctx).ID, issue)
 	s.backTo(w, r, issue)
 }
 
@@ -435,18 +549,53 @@ func (s *Server) setStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Status zmienia autor sprawy albo administrator.", http.StatusForbidden)
 		return
 	}
+	var entry store.Entry
 	status := "closed"
 	if r.PostFormValue("status") == "open" {
 		status = "waiting"
-	}
-	entry, err := s.Store.SetIssueStatus(ctx, t.ID, issue.ID, status, *u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+		if !issue.Closed() {
+			s.backTo(w, r, issue)
+			return
+		}
+		var err error
+		if entry, err = s.Store.ReopenIssue(ctx, t.ID, issue.ID, *u); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	} else {
+		if issue.Closed() {
+			s.backTo(w, r, issue)
+			return
+		}
+		res, err := s.Store.CloseIssue(ctx, t.ID, issue.ID, *u, r.PostFormValue("cancel_pending") == "1")
+		var pending *store.PendingError
+		if errors.As(err, &pending) {
+			// nothing changed: the person decides again, knowing what closing would cancel
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "pending_deliveries", "pending": pending.Pending, "in_flight": pending.InFlight})
+				return
+			}
+			s.setFlash(w, fmt.Sprintf("Sprawa ma %s czekających na wysłanie. Zamknięcie je anuluje; potwierdź albo wróć bez zmian.", plural(pending.Pending, "wiadomość", "wiadomości", "wiadomości")))
+			http.Redirect(w, r, fmt.Sprintf("/%s/sprawy/%d?zamkniecie=potwierdz", t.Slug, issue.Number), http.StatusSeeOther)
+			return
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		entry = res.Entry
+		if res.InFlight > 0 {
+			s.setFlash(w, "Sprawa zamknięta. Jedna wiadomość była już przekazywana do serwera pocztowego i zostanie zapisana w historii.")
+		}
 	}
 	issue.Status = status
 	s.notify(ctx, event{Kind: "status", Tenant: t, Issue: issue, Entry: entry, ActorID: u.ID}, nil)
 	s.backTo(w, r, issue)
+}
+
+// wantsJSON reports a script (fetch) asking for a machine-readable answer.
+func wantsJSON(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "application/json") || r.Header.Get("X-Requested-With") == "fetch"
 }
 
 // backTo returns to the page the form was on (list or issue).

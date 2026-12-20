@@ -4,9 +4,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	netmail "net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +94,9 @@ func (s *Server) decideMember(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if status != "approved" {
+		s.Hub.Kick(t.ID, m.UserID) // open pages of this person stop receiving live data at once
+	}
 	switch status {
 	case "approved":
 		body := fmt.Sprintf("Dzień dobry %s,\n\nTwoje konto w Domofonie wspólnoty %s jest aktywne. Możesz zgłaszać sprawy do zarządcy i obserwować sprawy sąsiadów:\n\n%s/%s/\n",
@@ -154,12 +159,24 @@ func (s *Server) resolveMail(w http.ResponseWriter, r *http.Request) {
 	t := tenantFrom(ctx)
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	in, err := s.Store.InboundByID(ctx, t.ID, id)
-	if err != nil || in.Status != "unmatched" {
+	if err != nil {
 		s.notFound(w, r)
 		return
 	}
+	handled := func() {
+		s.setFlash(w, "Ten e-mail został już obsłużony.")
+		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+	}
+	if in.Status != "unmatched" {
+		handled()
+		return
+	}
 	if r.PostFormValue("action") == "ignore" {
-		if err := s.Store.ResolveInbound(ctx, t.ID, id, "ignored", 0); err != nil {
+		switch err := s.Store.ResolveInbound(ctx, t.ID, id, "ignored", 0); {
+		case errors.Is(err, store.ErrAlreadyHandled):
+			handled()
+			return
+		case err != nil:
 			s.fail(w, r, err)
 			return
 		}
@@ -167,31 +184,150 @@ func (s *Server) resolveMail(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 		return
 	}
+	if in.Restricted {
+		s.setFlash(w, "Ten e-mail dotyczy sprawy prywatnej: można go tylko pominąć.")
+		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+		return
+	}
+	// the choice of the issue is explicit: no default
 	number, _ := strconv.ParseInt(r.PostFormValue("issue"), 10, 64)
 	issue, err := s.Store.IssueByNumber(ctx, t.ID, number)
-	if err != nil {
+	if err != nil || issue.Visibility == "private" {
 		s.setFlash(w, "Wybierz sprawę.")
 		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 		return
 	}
-	p, err := mail.Parse(in.Raw)
+	out, err := s.Store.AssignInbound(ctx, t.ID, id, issue.ID, s.replyLabel(in))
+	switch {
+	case errors.Is(err, store.ErrAlreadyHandled):
+		handled()
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	_ = out
+	s.ProcessJobs(ctx)
+	s.setFlash(w, fmt.Sprintf("E-mail dopisany do sprawy #%d.", issue.Number))
+	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+}
+
+func (s *Server) replyLabel(in store.InMail) string {
 	label := in.From + " (zarządca)"
-	if err == nil && p.FromName != "" {
+	if p, err := mail.Parse(in.Raw); err == nil && p.FromName != "" {
 		label = p.FromName + " (zarządca)"
 	}
-	entry, err := s.Store.AddEntry(ctx, t.ID, issue.ID, "manager_reply", 0, label, in.Body)
+	return label
+}
+
+// previewMail shows, before an administrator attaches an e-mail, where it would go and who would be told.
+func (s *Server) previewMail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t := tenantFrom(ctx)
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	number, _ := strconv.ParseInt(r.URL.Query().Get("issue"), 10, 64)
+	in, err := s.Store.InboundByID(ctx, t.ID, id)
+	if err != nil || in.Status != "unmatched" || in.Restricted {
+		s.notFound(w, r)
+		return
+	}
+	issue, err := s.Store.IssueByNumber(ctx, t.ID, number)
+	if err != nil || issue.Visibility == "private" {
+		s.notFound(w, r)
+		return
+	}
+	followers, err := s.Store.Followers(ctx, t.ID, issue.ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.Store.ResolveInbound(ctx, t.ID, id, "matched", issue.ID); err != nil {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issue": issue.Number, "title": issue.Title, "recipients": len(followers),
+		"author": issue.Author.ShortName(), "closed": issue.Closed(), "entry_preview": excerpt(in.Body, 300),
+	})
+}
+
+// ambiguousMail lists e-mails from managers that fit several communities (superadmin only; JSON until
+// the page exists).
+func (s *Server) ambiguousMail(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r.Context())
+	if u == nil || !u.IsSuperadmin {
+		http.Error(w, "Tylko dla superadministratora.", http.StatusForbidden)
+		return
+	}
+	list, err := s.Store.AmbiguousInbound(r.Context())
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	issue, _ = s.Store.IssueByID(ctx, t.ID, issue.ID)
-	s.notify(ctx, event{Kind: "manager_reply", Tenant: t, Issue: issue, Entry: entry}, nil)
-	s.setFlash(w, fmt.Sprintf("E-mail dopisany do sprawy #%d.", issue.Number))
-	http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+	tenants, err := s.Store.Tenants(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	names := map[string]string{}
+	for _, t := range tenants {
+		names[strconv.FormatInt(t.ID, 10)] = t.Slug
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, m := range list {
+		var cands []string
+		for _, c := range store.SplitList(m.Candidates) {
+			cands = append(cands, names[c])
+		}
+		out = append(out, map[string]any{"id": m.ID, "from": m.From, "subject": m.Subject, "body": excerpt(m.Body, 500), "received_at": m.ReceivedAt.UTC().Format(time.RFC3339), "candidates": cands})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// resolveAmbiguousMail attaches an e-mail of that queue to an issue of a community (fields tenant, issue) or
+// drops it (action=ignore).
+func (s *Server) resolveAmbiguousMail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	u := userFrom(ctx)
+	if u == nil || !u.IsSuperadmin {
+		http.Error(w, "Tylko dla superadministratora.", http.StatusForbidden)
+		return
+	}
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	in, err := s.Store.AmbiguousByID(ctx, id)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	done := func(msg string) {
+		s.setFlash(w, msg)
+		http.Redirect(w, r, "/konto", http.StatusSeeOther)
+	}
+	if r.PostFormValue("action") == "ignore" {
+		if err := s.Store.IgnoreAmbiguous(ctx, id); err != nil && !errors.Is(err, store.ErrAlreadyHandled) {
+			s.fail(w, r, err)
+			return
+		}
+		done("E-mail pominięty.")
+		return
+	}
+	t, err := s.Store.TenantBySlug(ctx, trimForm(r, "tenant"))
+	if err != nil {
+		done("Wybierz wspólnotę.")
+		return
+	}
+	number, _ := strconv.ParseInt(r.PostFormValue("issue"), 10, 64)
+	issue, err := s.Store.IssueByNumber(ctx, t.ID, number)
+	if err != nil || issue.Visibility == "private" {
+		done("Wybierz sprawę.")
+		return
+	}
+	switch _, err := s.Store.AssignAmbiguous(ctx, id, t.ID, issue.ID, s.replyLabel(in)); {
+	case errors.Is(err, store.ErrAlreadyHandled):
+		done("Ten e-mail został już obsłużony.")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	s.ProcessJobs(ctx)
+	done(fmt.Sprintf("E-mail dopisany do sprawy #%d wspólnoty %s.", issue.Number, t.Name))
 }
 
 func (s *Server) mailLog(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +345,15 @@ func (s *Server) saveTenantSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t := tenantFrom(ctx)
 	name, address := trimForm(r, "name"), trimForm(r, "address")
-	managers, domains := strings.Join(store.SplitList(r.PostFormValue("managers")), ", "), strings.Join(store.SplitList(r.PostFormValue("domains")), ", ")
+	managerList := store.SplitList(r.PostFormValue("managers"))
+	for _, m := range managerList {
+		if a, err := netmail.ParseAddress(m); err != nil || a.Address != m {
+			s.setFlash(w, "Nieprawidłowy adres zarządcy: "+m+". Nic nie zapisano.")
+			http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+			return
+		}
+	}
+	managers, domains := strings.Join(managerList, ", "), strings.Join(store.SplitList(r.PostFormValue("domains")), ", ")
 	if name == "" {
 		name = t.Name
 	}
@@ -263,6 +407,7 @@ func (s *Server) emailWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "processing failed", http.StatusInternalServerError)
 		return
 	}
+	s.ProcessJobs(r.Context()) // also picks up work left by an earlier delivery that crashed after its transaction
 	writeJSON(w, http.StatusOK, map[string]any{"status": res.Status, "issue": res.Issue.Number, "note": res.Note})
 }
 

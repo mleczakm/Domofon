@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,11 +26,49 @@ import (
 const webhookSecret = "webhook-secret-webhook-secret-webhook"
 
 type env struct {
-	t   *testing.T
-	srv *Server
-	ts  *httptest.Server
-	st  *store.Store
+	t         *testing.T
+	srv       *Server
+	ts        *httptest.Server
+	st        *store.Store
+	sender    *mail.Sender
+	transport *fakeTransport
 }
+
+// fakeTransport stands in for the SMTP server: it records what it accepts and can be told to fail.
+type fakeTransport struct {
+	mu   sync.Mutex
+	sent []string // recipients of accepted mail
+	msgs [][]byte
+	err  func(to string) error
+}
+
+func (f *fakeTransport) Send(_ context.Context, to string, msg []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		if err := f.err(to); err != nil {
+			return err
+		}
+	}
+	f.sent = append(f.sent, to)
+	f.msgs = append(f.msgs, msg)
+	return nil
+}
+
+func (f *fakeTransport) accepted(to string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, r := range f.sent {
+		if r == to {
+			n++
+		}
+	}
+	return n
+}
+
+// flush runs the sender once, as the background loop would.
+func (e *env) flush() { e.sender.Flush(context.Background()) }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -49,7 +88,10 @@ func newEnv(t *testing.T) *env {
 	srv.Receiver.DKIM = func([]byte, string) bool { return true }
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return &env{t: t, srv: srv, ts: ts, st: st}
+	tr := &fakeTransport{}
+	sender := &mail.Sender{Store: st, SMTP: cfg.SMTP, Transport: tr, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		OnResult: srv.OnMailResult, Backoff: func(int) time.Duration { return time.Minute }}
+	return &env{t: t, srv: srv, ts: ts, st: st, sender: sender, transport: tr}
 }
 
 type browser struct {
@@ -270,7 +312,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("follow-up: %d", code)
 	}
 	follow := e.lastMailTo("r.gibala@administrator24.pl")
-	if follow.InReplyTo != "<odp-1@administrator24.pl>" || !strings.Contains(follow.References, toManager.MessageID) || !strings.Contains(follow.Body, "Sprawę popiera 2 lokale") {
+	if follow.InReplyTo != "<odp-1@administrator24.pl>" || !strings.Contains(follow.References, toManager.MessageID) || !strings.Contains(follow.Body, "Problem dotyczy 2 lokali") {
 		t.Fatalf("thread headers: %+v", follow)
 	}
 
@@ -364,15 +406,21 @@ func TestScheduledMessage(t *testing.T) {
 		t.Fatalf("manager mails: %d", managerMails())
 	}
 	m := e.lastMailTo("r.gibala@administrator24.pl")
-	if !strings.Contains(m.Body, "Sprawę popiera 2 lokale") || strings.Contains(m.Body, "sprzeciw") {
+	if !strings.Contains(m.Body, "Tę wiadomość popiera 2 lokale") || strings.Contains(m.Body, "sprzeciw") || strings.Contains(m.Body, "Problem dotyczy") {
 		t.Fatalf("manager mail body: %s", m.Body)
 	}
+	// the message is only queued: nobody hears "sent" before the mail server accepted it
+	if strings.Contains(notices(marta), "Wysłano do zarządcy wiadomość w sprawie #1") {
+		t.Fatal("told that the message was sent before the mail server accepted it")
+	}
+	e.flush()
 	if !strings.Contains(notices(marta), "Wysłano do zarządcy wiadomość w sprawie #1") {
 		t.Fatal("follower not told the message was sent")
 	}
 	e.srv.DispatchDue(ctx)
-	if managerMails() != 1 {
-		t.Fatal("message sent twice")
+	e.flush()
+	if managerMails() != 0 || e.transport.accepted("r.gibala@administrator24.pl") != 1 {
+		t.Fatalf("message sent twice: pending %d, accepted %d", managerMails(), e.transport.accepted("r.gibala@administrator24.pl"))
 	}
 
 	// reactions are closed once sent; a withdrawn follow-up never goes out
@@ -389,7 +437,8 @@ func TestScheduledMessage(t *testing.T) {
 	}
 	e.st.Now = func() time.Time { return time.Now().UTC().Add(7 * 24 * time.Hour) }
 	e.srv.DispatchDue(ctx)
-	if managerMails() != 1 {
+	e.flush()
+	if managerMails() != 0 || e.transport.accepted("r.gibala@administrator24.pl") != 1 {
 		t.Fatal("withdrawn message was sent")
 	}
 }
