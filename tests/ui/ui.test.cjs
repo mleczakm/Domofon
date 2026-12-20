@@ -32,6 +32,32 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
   try {
     for (let i=0; i<100; i++) { try { if (server.exitCode !== null) throw Error('Serwer zakończył pracę'); const r=await fetch(url+'/healthz'); if(r.ok) break; } catch {} await new Promise(r=>setTimeout(r,100)); if(i===99) throw Error('Serwer nie uruchomił się'); }
     browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args:['--no-sandbox']});
+    const contact=await browser.newPage({viewport:{width:390,height:844}});
+    let contactRequests=0;
+    await contact.route('https://formspree.io/**', async route => {
+      contactRequests++;
+      assert.equal(route.request().url(),'https://formspree.io/f/mvkrwpwv');
+      assert.equal(route.request().method(),'POST');
+      assert.match(route.request().postData(),/Testowa wiadomość kontaktowa/);
+      await route.fulfill({status:contactRequests===1?422:200,headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:JSON.stringify(contactRequests===1?{errors:[{field:'email',message:'Sprawdź adres e-mail.'}]}:{ok:true})});
+    });
+    await contact.goto(url+'/');
+    await contact.locator('#c-name').fill('Testowy Użytkownik');
+    await contact.locator('#c-email').fill('test@example.com');
+    await contact.locator('#c-msg').fill('Testowa wiadomość kontaktowa');
+    await contact.locator('#contact-form button[type=submit]').click();
+    await contact.locator('[data-contact-error]').waitFor();
+    assert.equal(await contact.locator('#c-email').getAttribute('aria-invalid'),'true');
+    assert.equal(await contact.locator('#c-email-error').innerText(),'Sprawdź adres e-mail.');
+    assert.equal(await contact.locator('#c-msg').inputValue(),'Testowa wiadomość kontaktowa');
+    await contact.locator('#contact-form button[type=submit]').click();
+    await contact.locator('[data-contact-success]').waitFor();
+    assert.equal(await contact.locator('#c-msg').inputValue(),'');
+    assert.equal(contactRequests,2); await contact.close();
+    const contactNoJS=await browser.newPage({javaScriptEnabled:false});
+    await contactNoJS.goto(url+'/');
+    assert.equal(await contactNoJS.locator('#contact-form').getAttribute('action'),'https://formspree.io/f/mvkrwpwv');
+    await contactNoJS.close();
     const initial=await browser.newPage(); await login(initial,'jan@example.com');
     const janState=await initial.context().storageState(); await initial.close();
     for (const width of [320,390,768,1280]) {

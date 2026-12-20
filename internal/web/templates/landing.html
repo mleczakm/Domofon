@@ -1,3 +1,4 @@
+{{define "head"}}<script src="/static/contact.js" defer></script>{{end}}
 {{define "header"}}
 <header class="top"><div class="wrap">
 <a class="brand" href="/">{{template "logo" 32}}<span>Domofon</span></a>
@@ -41,13 +42,15 @@
 <p style="font-size:17px" class="muted">Napisz kilka słów o budynku. Odezwę się, pokażę Domofon na żywo i przygotuję adres dla Twojej wspólnoty, np. domofon.mleczki.pl/twoja-ulica.</p>
 <p class="muted">Michał Mleczko, twórca Domofonu</p>
 </div>
-<form class="card stack" method="post" action="{{.ContactURL}}">
+<form id="contact-form" class="card stack" method="post" action="https://formspree.io/f/mvkrwpwv">
+<div class="flash" data-contact-success role="status" tabindex="-1" hidden>Dziękujemy za wiadomość. Odezwiemy się na podany adres.</div>
+<div class="notice" data-contact-error role="alert" tabindex="-1" hidden>Nie udało się wysłać wiadomości. Sprawdź dane i spróbuj ponownie.</div>
 <input type="hidden" name="_subject" value="Domofon – zapytanie ze strony">
 <input type="text" name="_gotcha" tabindex="-1" autocomplete="off" aria-hidden="true" class="sr-only">
-<div class="row" style="align-items:flex-start"><div class="field" style="flex:1 1 180px"><label for="c-name">Imię i nazwisko</label><input id="c-name" name="name" autocomplete="name" required></div><div class="field" style="flex:1 1 180px"><label for="c-email">E-mail</label><input id="c-email" name="email" type="email" autocomplete="email" required></div></div>
-<div class="row" style="align-items:flex-start"><div class="field" style="flex:2 1 220px"><label for="c-address">Adres wspólnoty</label><input id="c-address" name="adres"></div><div class="field" style="flex:1 1 120px"><label for="c-units">Liczba lokali</label><input id="c-units" name="lokale" inputmode="numeric"></div></div>
-<div class="field"><label for="c-msg">Wiadomość</label><textarea id="c-msg" name="message" rows="4" required></textarea></div>
-<button class="btn primary big" type="submit">Wyślij</button>
+<div class="row" style="align-items:flex-start"><div class="field" style="flex:1 1 180px"><label for="c-name">Imię i nazwisko</label><input id="c-name" name="name" autocomplete="name" required aria-describedby="c-name-error"><span class="error" id="c-name-error" data-contact-field-error="name"></span></div><div class="field" style="flex:1 1 180px"><label for="c-email">E-mail</label><input id="c-email" name="email" type="email" autocomplete="email" required aria-describedby="c-email-error"><span class="error" id="c-email-error" data-contact-field-error="email"></span></div></div>
+<div class="row" style="align-items:flex-start"><div class="field" style="flex:2 1 220px"><label for="c-address">Adres wspólnoty</label><input id="c-address" name="adres" aria-describedby="c-address-error"><span class="error" id="c-address-error" data-contact-field-error="adres"></span></div><div class="field" style="flex:1 1 120px"><label for="c-units">Liczba lokali</label><input id="c-units" name="lokale" inputmode="numeric" aria-describedby="c-units-error"><span class="error" id="c-units-error" data-contact-field-error="lokale"></span></div></div>
+<div class="field"><label for="c-msg">Wiadomość</label><textarea id="c-msg" name="message" rows="4" required aria-describedby="c-msg-error"></textarea><span class="error" id="c-msg-error" data-contact-field-error="message"></span></div>
+<button class="btn primary big" type="submit" data-contact-submit>Wyślij</button>
 <p class="hint">Wiadomość trafia przez Formspree, Inc. (USA). Szczegóły w <a href="/polityka-prywatnosci">polityce prywatności</a>.</p>
 </form>
 </div></section>
