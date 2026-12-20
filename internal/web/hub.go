@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/mleczakm/domofon/internal/store"
 )
 
 // Hub fans live events out to open Server-Sent Events streams, per community.
@@ -17,13 +19,17 @@ type Hub struct {
 type client struct {
 	userID int64
 	ch     chan []byte
+	done   chan struct{} // closed when the user's access ends
+	once   sync.Once
 }
+
+func (c *client) close() { c.once.Do(func() { close(c.done) }) }
 
 // NewHub returns an empty hub.
 func NewHub() *Hub { return &Hub{clients: map[int64]map[*client]struct{}{}} }
 
 func (h *Hub) add(tenantID, userID int64) *client {
-	c := &client{userID: userID, ch: make(chan []byte, 16)}
+	c := &client{userID: userID, ch: make(chan []byte, 16), done: make(chan struct{})}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.clients[tenantID] == nil {
@@ -71,6 +77,26 @@ func (h *Hub) publish(tenantID int64, match func(*client) bool, msg []byte) {
 	}
 }
 
+// Issue tells the open pages of a community that an issue changed. A private issue is announced to its
+// author only: the number of a private issue never reaches other people's pages.
+func (h *Hub) Issue(tenantID int64, issue store.Issue) {
+	msg := frame("issue", map[string]any{"number": issue.Number})
+	author := issue.AuthorID
+	private := issue.Visibility == "private"
+	h.publish(tenantID, func(c *client) bool { return !private || c.userID == author }, msg)
+}
+
+// Kick closes the open streams of a user in a community, after their access was withdrawn.
+func (h *Hub) Kick(tenantID, userID int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients[tenantID] {
+		if c.userID == userID {
+			c.close()
+		}
+	}
+}
+
 // Clients returns the number of open streams (for tests and /healthz).
 func (h *Hub) Clients() int {
 	h.mu.Lock()
@@ -106,16 +132,30 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-c.done:
+			return
 		case msg := <-c.ch:
 			if _, err := w.Write(msg); err != nil {
 				return
 			}
 			flusher.Flush()
 		case <-ping.C:
+			if !s.stillAllowed(r, t.ID, u) {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return
 			}
 			flusher.Flush()
 		}
 	}
+}
+
+// stillAllowed re-checks that the user of an open stream is still an approved member of the community.
+func (s *Server) stillAllowed(r *http.Request, tenantID int64, u *store.User) bool {
+	if cur, err := s.Store.UserByID(r.Context(), u.ID); err != nil || cur.IsSuperadmin {
+		return err == nil
+	}
+	m, err := s.Store.Membership(r.Context(), tenantID, u.ID)
+	return err == nil && m.Approved()
 }

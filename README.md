@@ -40,7 +40,16 @@ mieszkaniec ──► Domofon ──SMTP (mikr.us Outsider)──► zarządca
   automatycznie; opcja „obserwuj każdą nową sprawę”. Na stronie (licznik i komunikat na żywo) i e-mailem
   według ustawień; zaplanowane i wysłane wiadomości do zarządcy mają osobne przełączniki.
 - **Poczta wychodząca** idzie przez kolejkę `outbox` w SQLite (ponowienia z odstępem, dzienny limit
-  `MAIL_DAILY_LIMIT`), więc restart nie gubi wiadomości.
+  `MAIL_DAILY_LIMIT`), więc restart nie gubi wiadomości. Kolejka jest powiązana z wpisem: wiadomość do zarządcy
+  ma stan `scheduled` → `queued` → (`retrying`) → `sent` | `failed` | `cancelled`, a `sent` znaczy „serwer SMTP
+  przyjął” (nie „przeczytał”). Weryfikacja i reset hasła wychodzą przed korespondencją z zarządcą, ta przed
+  powiadomieniami; wspólnoty biorą kolejkę na zmianę, a listy jednego wątku wychodzą po kolei. Gdy połączenie
+  urwie się po przekazaniu treści, a odpowiedzi nie ma (też po restarcie w trakcie wysyłki), wiadomość czeka na
+  sprawdzenie przez człowieka, zamiast wyjść drugi raz. Bez `SMTP_HOST` (rozwój) wysyłka jest tylko symulowana i tak
+  oznaczona.
+- **Prywatność**: sprawa „tylko autor i zarządca” jest niewidoczna dla innych mieszkańców, administratora i
+  superadministratora (lista, szukanie, liczniki, powiadomienia, zdarzenia na żywo, dziennik poczty).
+  Operator infrastruktury ma dostęp do bazy; treści nie są szyfrowane od końca do końca.
 
 ## Uruchomienie lokalne
 

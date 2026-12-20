@@ -77,8 +77,8 @@ func devSeed(ctx context.Context, cfg config.Config, st *store.Store) error {
 	if err != nil {
 		return err
 	}
-	if _, err := st.SendMessage(ctx, t.ID, roof.ID, first.ID, store.OutMail{To: "zarzadca@example.com", FromName: "Domofon (dev-seed)",
-		Subject: "[Słowackiego 2 #1] Cieknący dach nad klatką B", Body: first.Body, MessageID: "<dev-seed-1@domofon.test>"}); err != nil {
+	// seed data only: the first message is recorded as simulated, nothing is mailed
+	if err := st.MarkSimulatedEntry(ctx, t.ID, first.ID); err != nil {
 		return err
 	}
 	if err := st.SetSupport(ctx, roof.ID, piotr.ID, true); err != nil {

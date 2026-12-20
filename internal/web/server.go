@@ -39,6 +39,7 @@ type Server struct {
 	WakeMail chan struct{}
 
 	wakeDispatch chan struct{}
+	wakeJobs     chan struct{}
 
 	tpl       *templates
 	limiter   *limiter
@@ -61,11 +62,12 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) (*Server, error) 
 		WakeMail: make(chan struct{}, 1),
 
 		wakeDispatch: make(chan struct{}, 1),
+		wakeJobs:     make(chan struct{}, 1),
 		tpl:          tpl,
 		limiter:      newLimiter(),
 		startedAt:    time.Now(),
 	}
-	s.Receiver = &mail.Receiver{Store: st, Addr: s.Addr, DKIM: mail.VerifyDKIM, Log: log, OnInbound: s.onInbound}
+	s.Receiver = &mail.Receiver{Store: st, Addr: s.Addr, DKIM: mail.VerifyDKIM, Log: log}
 	return s, nil
 }
 
@@ -110,6 +112,8 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/wyloguj", s.logout)
 	r.Get("/konto", s.account)
 	r.Post("/konto/wspolnoty", s.createTenant)
+	r.Get("/konto/poczta", s.ambiguousMail)
+	r.Post("/konto/poczta/{id}", s.resolveAmbiguousMail)
 	r.Get("/konto/haslo", s.passwordForm)
 	r.Post("/konto/haslo", s.changePassword)
 	r.Get("/potwierdz/{token}", s.verifyEmail)
@@ -137,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/sprawy/{n}/wiadomosci/{id}/reakcja", s.react)
 			r.Post("/sprawy/{n}/wiadomosci/{id}/wyslij", s.sendNow)
 			r.Post("/sprawy/{n}/wiadomosci/{id}/wycofaj", s.withdraw)
+			r.Post("/sprawy/{n}/wiadomosci/{id}/ponow", s.retryMessage)
 			r.Get("/ustawienia", s.settings)
 			r.Post("/ustawienia", s.saveSettings)
 			r.Get("/powiadomienia", s.notifications)
@@ -148,6 +153,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/admin/czlonkowie/{id}", s.decideMember)
 				r.Post("/admin/poczta/{id}", s.resolveMail)
 				r.Get("/admin/poczta", s.mailLog)
+				r.Get("/admin/poczta/{id}/podglad", s.previewMail)
 				r.Post("/admin/ustawienia", s.saveTenantSettings)
 			})
 		})

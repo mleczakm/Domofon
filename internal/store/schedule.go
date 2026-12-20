@@ -2,19 +2,37 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 )
 
 // ScheduleMessage queues a message to the manager that goes out at sendAt.
+// It refuses a closed issue.
 func (s *Store) ScheduleMessage(ctx context.Context, tenantID, issueID, authorID int64, label, body string, sendAt time.Time) (Entry, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var status string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM issues WHERE id = ? AND tenant_id = ?`, issueID, tenantID).Scan(&status); err != nil {
+		return Entry{}, notFound(err)
+	}
+	if status == "closed" {
+		return Entry{}, ErrClosed
+	}
 	now := s.ts()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, send_at, created_at) VALUES (?, ?, 'to_manager', ?, ?, ?, 'scheduled', ?, ?)`,
+	res, err := tx.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, send_at, created_at) VALUES (?, ?, 'to_manager', ?, ?, ?, 'scheduled', ?, ?)`,
 		tenantID, issueID, authorID, label, body, Format(sendAt), now)
 	if err != nil {
 		return Entry{}, err
 	}
 	id, _ := res.LastInsertId()
-	if _, err := s.DB.ExecContext(ctx, `UPDATE issues SET last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE issues SET last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID); err != nil {
+		return Entry{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return Entry{}, err
 	}
 	return s.entry(ctx, id)
@@ -45,36 +63,157 @@ func (s *Store) DueMessages(ctx context.Context) ([]DueMessage, error) {
 	return out, rows.Err()
 }
 
-// SendMessage marks a scheduled message as sent and queues its e-mail in one transaction.
-// It returns false when the message was already sent or withdrawn (another worker or the author got there first).
-func (s *Store) SendMessage(ctx context.Context, tenantID, issueID, entryID int64, m OutMail) (bool, error) {
+// Counts are the numbers shown to residents and the manager; every number counts flats, not people.
+//
+//	Affected  flats saying "it concerns me too" (a property of the issue)
+//	Support   flats whose members all support this message (the author's flat included)
+//	Object    flats whose members only object to it
+//	Conflict  flats with both a supporting and an objecting member: shown as a disagreement, counted nowhere else
+type Counts struct{ Affected, Support, Object, Conflict int }
+
+type queryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func (s *Store) counts(ctx context.Context, q queryer, tenantID, issueID, entryID, authorID int64) (Counts, error) {
+	var c Counts
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(DISTINCT m.unit) FROM supporters sp
+		JOIN memberships m ON m.user_id = sp.user_id AND m.tenant_id = ? AND m.status = 'approved' WHERE sp.issue_id = ?`, tenantID, issueID).Scan(&c.Affected); err != nil {
+		return c, err
+	}
+	support, object := map[string]bool{}, map[string]bool{}
+	var unit string
+	err := q.QueryRowContext(ctx, `SELECT unit FROM memberships WHERE tenant_id = ? AND user_id = ?`, tenantID, authorID).Scan(&unit)
+	if err == nil {
+		support[unit] = true // the author's flat supports the author's own message
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return c, err
+	}
+	rows, err := q.QueryContext(ctx, `SELECT r.kind, m.unit FROM reactions r
+		JOIN memberships m ON m.user_id = r.user_id AND m.tenant_id = ? AND m.status = 'approved' WHERE r.entry_id = ?`, tenantID, entryID)
+	if err != nil {
+		return c, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind string
+		if err := rows.Scan(&kind, &unit); err != nil {
+			return c, err
+		}
+		if kind == "support" {
+			support[unit] = true
+		} else {
+			object[unit] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return c, err
+	}
+	for u := range support {
+		if object[u] {
+			c.Conflict++
+		} else {
+			c.Support++
+		}
+	}
+	for u := range object {
+		if !support[u] {
+			c.Object++
+		}
+	}
+	return c, nil
+}
+
+// MessageCounts returns the current counts of a message to the manager.
+func (s *Store) MessageCounts(ctx context.Context, tenantID, issueID, entryID, authorID int64) (Counts, error) {
+	return s.counts(ctx, s.DB, tenantID, issueID, entryID, authorID)
+}
+
+// ErrCountsChanged is returned by ReleaseMessage when a reaction arrived after the e-mail text was
+// prepared: prepare it again with the new counts.
+var ErrCountsChanged = errors.New("counts changed while the message was prepared")
+
+// ReleaseMessage moves a scheduled message to the queue: it becomes 'queued' and its mail is stored in the
+// outbox in one transaction, with the counts frozen. The counts the e-mail text was built from must still
+// be true inside the transaction (ErrCountsChanged otherwise), so a reaction and the release can never
+// disagree. It returns false when the message was already released or withdrawn, or the issue is closed.
+func (s *Store) ReleaseMessage(ctx context.Context, tenantID, issueID, entryID int64, want Counts, m OutMail) (bool, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	now := s.ts()
-	res, err := tx.ExecContext(ctx, `UPDATE entries SET state = 'sent', sent_at = ? WHERE id = ? AND issue_id = ? AND tenant_id = ? AND state = 'scheduled'`, now, entryID, issueID, tenantID)
+	var state string
+	var author sql.NullInt64
+	var status, visibility string
+	err = tx.QueryRowContext(ctx, `SELECT e.state, e.author_id, i.status, i.visibility FROM entries e JOIN issues i ON i.id = e.issue_id
+		WHERE e.id = ? AND e.issue_id = ? AND e.tenant_id = ?`, entryID, issueID, tenantID).Scan(&state, &author, &status, &visibility)
+	if err != nil {
+		return false, notFound(err)
+	}
+	if state != "scheduled" || status == "closed" {
+		return false, nil
+	}
+	c, err := s.counts(ctx, tx, tenantID, issueID, entryID, author.Int64)
 	if err != nil {
 		return false, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return false, nil
+	if c != want {
+		return false, ErrCountsChanged
+	}
+	now := s.ts()
+	if _, err := tx.ExecContext(ctx, `UPDATE entries SET state = 'queued', released_at = ?, failure_code = '',
+		snap_affected = ?, snap_support = ?, snap_object = ?, snap_conflict = ? WHERE id = ?`, now, c.Affected, c.Support, c.Object, c.Conflict, entryID); err != nil {
+		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = 'waiting', last_activity_at = ? WHERE id = ? AND tenant_id = ? AND status != 'closed'`, now, issueID, tenantID); err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO outbox (tenant_id, to_addr, from_name, reply_to, subject, body, message_id, in_reply_to, references_hdr, next_attempt_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, tenantID, m.To, m.FromName, m.ReplyTo, m.Subject, m.Body, m.MessageID, m.InReplyTo, m.References, now, now); err != nil {
+	m.TenantID, m.EntryID, m.Kind, m.Priority = tenantID, entryID, "manager", PrioManager
+	m.ThreadKey = threadKey(tenantID, issueID)
+	m.DedupeKey = "entry:" + itoa(entryID)
+	m.Private = visibility == "private"
+	if _, _, err := s.insertOutbox(ctx, tx, m, now); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
 }
 
-// SkipMessage marks a scheduled message as sent without e-mail (the community has no manager address).
-func (s *Store) SkipMessage(ctx context.Context, tenantID, entryID int64) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE entries SET state = 'sent', sent_at = ? WHERE id = ? AND tenant_id = ? AND state = 'scheduled'`, s.ts(), entryID, tenantID)
-	return err
+func threadKey(tenantID, issueID int64) string { return "t" + itoa(tenantID) + ":i" + itoa(issueID) }
+
+func itoa(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		b[i] = '-'
+	}
+	return string(b[i:])
+}
+
+// FailRelease records that a scheduled message cannot go out at all (no or invalid address of the manager).
+// The text is kept; once the address is fixed RetryMessage sends it. It reports whether the state changed.
+func (s *Store) FailRelease(ctx context.Context, tenantID, entryID int64, code string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE entries SET state = 'failed', failure_code = ?, released_at = ? WHERE id = ? AND tenant_id = ? AND state = 'scheduled'`,
+		code, s.ts(), entryID, tenantID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
 // SendNow moves a scheduled message's send time to now.
@@ -87,69 +226,203 @@ func (s *Store) SendNow(ctx context.Context, tenantID, entryID int64) (bool, err
 	return n == 1, nil
 }
 
-// WithdrawMessage cancels a scheduled message. When it was the issue's only message, the issue is closed.
-func (s *Store) WithdrawMessage(ctx context.Context, tenantID, issueID, entryID int64) (bool, error) {
+// WithdrawResult says what withdrawing a message did.
+type WithdrawResult int
+
+// Outcomes of WithdrawMessage.
+const (
+	Withdrawn WithdrawResult = iota
+	WithdrawGone
+	WithdrawInFlight
+)
+
+// WithdrawMessage cancels a message that has not gone out: scheduled, queued, retrying or failed.
+// Its mail is taken out of the queue in the same transaction. When it was the issue's only message
+// the issue is closed. A message already being handed to the mail server cannot be taken back.
+func (s *Store) WithdrawMessage(ctx context.Context, tenantID, issueID, entryID int64) (WithdrawResult, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return WithdrawGone, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var state, out string
+	err = tx.QueryRowContext(ctx, `SELECT e.state, COALESCE(o.status, '') FROM entries e LEFT JOIN outbox o ON o.entry_id = e.id
+		WHERE e.id = ? AND e.issue_id = ? AND e.tenant_id = ? AND e.kind = 'to_manager'`, entryID, issueID, tenantID).Scan(&state, &out)
+	if err != nil {
+		return WithdrawGone, notFound(err)
+	}
+	switch state {
+	case "scheduled", "queued", "retrying", "failed":
+	default:
+		return WithdrawGone, nil
+	}
+	if out == "sending" {
+		return WithdrawInFlight, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE entries SET state = 'cancelled' WHERE id = ?`, entryID); err != nil {
+		return WithdrawGone, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE outbox SET status = 'cancelled', claimed_at = NULL WHERE entry_id = ? AND status IN ('pending', 'unsure', 'failed')`, entryID); err != nil {
+		return WithdrawGone, err
+	}
+	var left int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE issue_id = ? AND kind = 'to_manager' AND state IN ('scheduled', 'queued', 'retrying', 'sent', 'failed')`, issueID).Scan(&left); err != nil {
+		return WithdrawGone, err
+	}
+	if left == 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = 'closed', last_activity_at = ? WHERE id = ? AND tenant_id = ?`, s.ts(), issueID, tenantID); err != nil {
+			return WithdrawGone, err
+		}
+	}
+	return Withdrawn, tx.Commit()
+}
+
+// Errors of RetryMessage.
+var (
+	ErrNotFailed    = errors.New("message did not fail")
+	ErrNeedsConfirm = errors.New("delivery is uncertain: confirm before sending again")
+)
+
+// RetryMessage sends a failed message again. to is the manager's current address (empty keeps the stored one).
+// A message whose delivery is uncertain (the connection broke after the data was handed over) needs
+// allowUnsure: the person has checked that the manager did not get it. The Message-ID stays the same.
+// A message that failed before it reached the outbox goes back to 'scheduled' for the dispatcher.
+func (s *Store) RetryMessage(ctx context.Context, tenantID, issueID, entryID int64, to string, allowUnsure bool) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var state, code, issue string
+	var outID sql.NullInt64
+	var out sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT e.state, e.failure_code, i.status, o.id, o.status FROM entries e JOIN issues i ON i.id = e.issue_id
+		LEFT JOIN outbox o ON o.entry_id = e.id WHERE e.id = ? AND e.issue_id = ? AND e.tenant_id = ? AND e.kind = 'to_manager'`, entryID, issueID, tenantID).
+		Scan(&state, &code, &issue, &outID, &out)
+	if err != nil {
+		return notFound(err)
+	}
+	if state != "failed" {
+		return ErrNotFailed
+	}
+	if issue == "closed" {
+		return ErrClosed
+	}
+	if code == FailUnknown && !allowUnsure {
+		return ErrNeedsConfirm
+	}
+	now := s.ts()
+	if outID.Valid {
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET status = 'pending', attempts = 0, next_attempt_at = ?, last_error = '', claimed_at = NULL,
+			to_addr = CASE WHEN ? != '' THEN ? ELSE to_addr END WHERE id = ?`, now, to, to, outID.Int64); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE entries SET state = 'queued', failure_code = '' WHERE id = ?`, entryID)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE entries SET state = 'scheduled', send_at = ?, failure_code = '' WHERE id = ?`, now, entryID)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// MarkDelivered records that a person verified that an uncertain message reached the manager.
+func (s *Store) MarkDelivered(ctx context.Context, tenantID, issueID, entryID int64) (bool, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `UPDATE entries SET state = 'cancelled' WHERE id = ? AND issue_id = ? AND tenant_id = ? AND state = 'scheduled'`, entryID, issueID, tenantID)
+	now := s.ts()
+	res, err := tx.ExecContext(ctx, `UPDATE entries SET state = 'sent', sent_at = ?, delivery = 'manual', failure_code = ''
+		WHERE id = ? AND issue_id = ? AND tenant_id = ? AND state = 'failed' AND failure_code = ?`, now, entryID, issueID, tenantID, FailUnknown)
 	if err != nil {
 		return false, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return false, nil
 	}
-	var sent int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE issue_id = ? AND kind = 'to_manager' AND state IN ('scheduled', 'sent')`, issueID).Scan(&sent); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE outbox SET status = 'sent', sent_at = ? WHERE entry_id = ? AND status = 'unsure'`, now, entryID); err != nil {
 		return false, err
-	}
-	if sent == 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = 'closed', last_activity_at = ? WHERE id = ? AND tenant_id = ?`, s.ts(), issueID, tenantID); err != nil {
-			return false, err
-		}
 	}
 	return true, tx.Commit()
 }
 
-// SetReaction records support or objection to a scheduled message; kind "" removes it.
-// Supporting a message also supports (and so follows) its issue.
+// MarkSimulatedEntry records a message that was only simulated (development seed data): nothing is sent.
+func (s *Store) MarkSimulatedEntry(ctx context.Context, tenantID, entryID int64) error {
+	now := s.ts()
+	if _, err := s.DB.ExecContext(ctx, `UPDATE entries SET state = 'sent', sent_at = ?, released_at = ?, delivery = 'simulated' WHERE id = ? AND tenant_id = ? AND state = 'scheduled'`, now, now, entryID, tenantID); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE issues SET status = 'waiting' WHERE status = 'scheduled' AND id = (SELECT issue_id FROM entries WHERE id = ?)`, entryID)
+	return err
+}
+
+// SetReaction records support or objection to a scheduled message; kind "" removes the vote.
+// The check that the message is still scheduled and the write happen in one transaction, so a vote is
+// either counted in the numbers frozen at release or rejected (ErrNotFound), never lost in between.
+// A vote concerns this message only: it does not touch "it concerns me too". Voting follows the issue
+// unless the user switched following off.
 func (s *Store) SetReaction(ctx context.Context, tenantID, issueID, entryID, userID int64, kind, reason string) error {
-	var state string
-	err := s.DB.QueryRowContext(ctx, `SELECT state FROM entries WHERE id = ? AND issue_id = ? AND tenant_id = ? AND kind = 'to_manager'`, entryID, issueID, tenantID).Scan(&state)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var state, visibility string
+	err = tx.QueryRowContext(ctx, `SELECT e.state, i.visibility FROM entries e JOIN issues i ON i.id = e.issue_id
+		WHERE e.id = ? AND e.issue_id = ? AND e.tenant_id = ? AND e.kind = 'to_manager'`, entryID, issueID, tenantID).Scan(&state, &visibility)
 	if err != nil {
 		return notFound(err)
 	}
-	if state != "scheduled" {
+	if state != "scheduled" || visibility == "private" {
 		return ErrNotFound
 	}
 	if kind == "" {
-		_, err = s.DB.ExecContext(ctx, `DELETE FROM reactions WHERE entry_id = ? AND user_id = ?`, entryID, userID)
-		return err
+		if _, err := tx.ExecContext(ctx, `DELETE FROM reactions WHERE entry_id = ? AND user_id = ?`, entryID, userID); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO reactions (entry_id, user_id, kind, reason, created_at) VALUES (?, ?, ?, ?, ?)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO reactions (entry_id, user_id, kind, reason, created_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (entry_id, user_id) DO UPDATE SET kind = excluded.kind, reason = excluded.reason, created_at = excluded.created_at`,
 		entryID, userID, kind, reason, s.ts()); err != nil {
 		return err
 	}
-	if kind == "support" {
-		return s.SetSupport(ctx, issueID, userID, true)
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO subscriptions (issue_id, user_id, active) VALUES (?, ?, 1)`, issueID, userID); err != nil {
+		return err
 	}
-	return s.FollowIfUnset(ctx, issueID, userID)
+	return tx.Commit()
 }
 
+// ReactionOf returns a user's reaction to a message ("support", "object" or "").
+func (s *Store) ReactionOf(ctx context.Context, entryID, userID int64) (string, error) {
+	var kind string
+	err := s.DB.QueryRowContext(ctx, `SELECT kind FROM reactions WHERE entry_id = ? AND user_id = ?`, entryID, userID).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return kind, err
+}
+
+// fillReactions sets the counts of a message (live while it is scheduled, the frozen ones afterwards),
+// the viewer's own vote and the objections.
 func (s *Store) fillReactions(ctx context.Context, tenantID int64, e *Entry, viewer int64) error {
-	// flats: the author's flat always supports their own message
-	err := s.DB.QueryRowContext(ctx, `SELECT
-		(SELECT COUNT(DISTINCT COALESCE(m.unit, x.user_id)) FROM (
-			SELECT user_id FROM reactions WHERE entry_id = ? AND kind = 'support'
-			UNION SELECT ?) x LEFT JOIN memberships m ON m.user_id = x.user_id AND m.tenant_id = ?),
-		(SELECT COUNT(DISTINCT COALESCE(m.unit, r.user_id)) FROM reactions r LEFT JOIN memberships m ON m.user_id = r.user_id AND m.tenant_id = ? WHERE r.entry_id = ? AND r.kind = 'object'),
-		COALESCE((SELECT kind FROM reactions WHERE entry_id = ? AND user_id = ?), '')`,
-		e.ID, e.AuthorID, tenantID, tenantID, e.ID, e.ID, viewer).Scan(&e.Support, &e.Object, &e.Mine)
-	if err != nil {
-		return err
+	if !e.Frozen {
+		c, err := s.counts(ctx, s.DB, tenantID, e.IssueID, e.ID, e.AuthorID)
+		if err != nil {
+			return err
+		}
+		e.Affected, e.Support, e.Object, e.Conflict = c.Affected, c.Support, c.Object, c.Conflict
+	}
+	e.Mine = ""
+	if viewer > 0 {
+		kind, err := s.ReactionOf(ctx, e.ID, viewer)
+		if err != nil {
+			return err
+		}
+		e.Mine = kind
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT u.first_name, u.last_name, COALESCE(m.unit, ''), r.reason FROM reactions r
 		JOIN users u ON u.id = r.user_id LEFT JOIN memberships m ON m.user_id = r.user_id AND m.tenant_id = ?
@@ -175,7 +448,7 @@ func (s *Store) fillReactions(ctx context.Context, tenantID int64, e *Entry, vie
 	return rows.Err()
 }
 
-// Reactions returns support and objection counts of one message.
+// Reactions returns a message with its counts, as seen by nobody in particular.
 func (s *Store) Reactions(ctx context.Context, tenantID int64, e Entry) (Entry, error) {
 	err := s.fillReactions(ctx, tenantID, &e, 0)
 	return e, err

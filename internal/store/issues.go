@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -60,7 +62,13 @@ type Issue struct {
 	LastReply    string
 	WaitingSince time.Time
 	NextSendAt   time.Time // earliest scheduled message to the manager, zero if none
+	Affected     int       // flats saying "it concerns me too" (same as Supporters)
+	Pending      int       // messages to the manager not sent yet: scheduled, queued, retrying
+	Failed       int       // messages to the manager that could not be sent
 }
+
+// Closed reports whether the issue is closed.
+func (i Issue) Closed() bool { return i.Status == "closed" }
 
 // StatusLabel is the Polish label of the status.
 func (i Issue) StatusLabel() string {
@@ -85,16 +93,84 @@ type Entry struct {
 	AuthorID    int64
 	AuthorLabel string
 	Body        string
-	State       string // done; for messages to the manager: scheduled, sent, cancelled
-	SendAt      time.Time
-	SentAt      time.Time
-	CreatedAt   time.Time
+	// done; for messages to the manager: scheduled, queued, retrying, sent, failed, cancelled
+	State     string
+	SendAt    time.Time
+	SentAt    time.Time // when the SMTP server accepted the message
+	CreatedAt time.Time
 
-	// filled by Entries for messages to the manager
-	Support    int // flats supporting (the author's flat included)
+	// delivery of a message to the manager
+	Delivery      string // "", smtp, unknown, simulated, manual
+	FailureCode   string
+	ReleasedAt    time.Time
+	Attempts      int
+	NextAttemptAt time.Time
+	InFlight      bool
+
+	// filled by Entries for messages to the manager; flats, see Counts
+	Affected   int
+	Support    int
 	Object     int
+	Conflict   int
+	Frozen     bool   // the counts were saved when the message went to the queue
 	Mine       string // the viewer's reaction: support, object or ""
 	Objections []Objection
+}
+
+// Pending reports whether the message still waits to leave: scheduled, queued or retrying.
+func (e Entry) Pending() bool {
+	return e.State == "scheduled" || e.State == "queued" || e.State == "retrying"
+}
+
+// NeedsVerification reports a message that may or may not have reached the manager.
+func (e Entry) NeedsVerification() bool { return e.State == "failed" && e.FailureCode == FailUnknown }
+
+// CanRetry reports a failed message that can be sent again without checking anything first.
+func (e Entry) CanRetry() bool { return e.State == "failed" && e.FailureCode != FailUnknown }
+
+// StateLabel is the Polish label of the delivery state.
+func (e Entry) StateLabel() string {
+	switch e.State {
+	case "scheduled":
+		return "Zaplanowana"
+	case "queued":
+		return "W kolejce do wysłania"
+	case "retrying":
+		return "Ponawiamy wysyłkę"
+	case "sent":
+		switch e.Delivery {
+		case "simulated":
+			return "Symulacja: nic nie wysłano"
+		case "unknown":
+			return "Brak danych o wysyłce"
+		}
+		return "Przyjęta przez serwer pocztowy"
+	case "failed":
+		if e.NeedsVerification() {
+			return "Do sprawdzenia: nie wiadomo, czy doszła"
+		}
+		return "Nie wysłana"
+	case "cancelled":
+		return "Wycofana, nie wysłano"
+	}
+	return ""
+}
+
+// FailureLabel explains a failed delivery without server details.
+func (e Entry) FailureLabel() string {
+	switch e.FailureCode {
+	case FailRecipientMissing:
+		return "Wspólnota nie ma adresu zarządcy. Dodaj go w ustawieniach i ponów wysyłkę."
+	case FailRecipientInvalid:
+		return "Adres zarządcy jest nieprawidłowy. Popraw go w ustawieniach i ponów wysyłkę."
+	case FailRejected:
+		return "Serwer pocztowy odrzucił wiadomość."
+	case FailExhausted:
+		return "Nie udało się połączyć z serwerem pocztowym po kilku próbach."
+	case FailUnknown:
+		return "Połączenie przerwało się w trakcie wysyłki. Sprawdź, czy zarządca dostał wiadomość, zanim wyślesz ją ponownie."
+	}
+	return ""
 }
 
 // Objection is a neighbour's objection to a scheduled message.
@@ -103,15 +179,31 @@ type Objection struct {
 	Reason string
 }
 
-const entryCols = `id, issue_id, kind, author_id, author_label, body, state, send_at, sent_at, created_at`
+// entrySelect reads an entry together with the state of its mail in the outbox.
+const entrySelect = `SELECT e.id, e.issue_id, e.kind, e.author_id, e.author_label, e.body, e.state, e.send_at, e.sent_at, e.created_at,
+	e.delivery, e.failure_code, e.released_at, e.snap_affected, e.snap_support, e.snap_object, e.snap_conflict,
+	COALESCE(o.attempts, 0), o.next_attempt_at, COALESCE(o.status, '')
+	FROM entries e LEFT JOIN outbox o ON o.entry_id = e.id`
 
 func scanEntry(row interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
 	var author sql.NullInt64
-	var sendAt, sentAt sql.NullString
-	var created string
-	err := row.Scan(&e.ID, &e.IssueID, &e.Kind, &author, &e.AuthorLabel, &e.Body, &e.State, &sendAt, &sentAt, &created)
+	var sendAt, sentAt, released, next sql.NullString
+	var snapA, snapS, snapO, snapC sql.NullInt64
+	var created, outStatus string
+	err := row.Scan(&e.ID, &e.IssueID, &e.Kind, &author, &e.AuthorLabel, &e.Body, &e.State, &sendAt, &sentAt, &created,
+		&e.Delivery, &e.FailureCode, &released, &snapA, &snapS, &snapO, &snapC,
+		&e.Attempts, &next, &outStatus)
 	e.AuthorID, e.SendAt, e.SentAt, e.CreatedAt = author.Int64, nullTime(sendAt), nullTime(sentAt), ParseTime(created)
+	e.ReleasedAt, e.NextAttemptAt = nullTime(released), nullTime(next)
+	e.InFlight = outStatus == "sending"
+	if e.State != "queued" && e.State != "retrying" {
+		e.NextAttemptAt = time.Time{}
+	}
+	if snapA.Valid {
+		e.Frozen = true
+		e.Affected, e.Support, e.Object, e.Conflict = int(snapA.Int64), int(snapS.Int64), int(snapO.Int64), int(snapC.Int64)
+	}
 	return e, notFound(err)
 }
 
@@ -120,7 +212,7 @@ type IssueFilter struct {
 	Tab    string // all, scheduled, following, mine, waiting, closed
 	Query  string
 	Viewer int64
-	Admin  bool
+	Admin  bool // ignored: administrators do not see private issues of others
 }
 
 // CreateIssue adds an issue whose first message to the manager goes out at sendAt; the author follows and supports it.
@@ -156,7 +248,7 @@ func (s *Store) CreateIssue(ctx context.Context, tenantID int64, author User, ti
 	if err := tx.Commit(); err != nil {
 		return Issue{}, Entry{}, err
 	}
-	is, err := s.Issue(ctx, tenantID, number, author.ID, true)
+	is, err := s.IssueByID(ctx, tenantID, issueID)
 	if err != nil {
 		return Issue{}, Entry{}, err
 	}
@@ -166,13 +258,15 @@ func (s *Store) CreateIssue(ctx context.Context, tenantID int64, author User, ti
 
 const issueSelect = `SELECT i.id, i.tenant_id, i.number, i.author_id, i.title, i.category, i.visibility, i.status, i.created_at, i.last_activity_at,
 	u.id, u.email, u.first_name, u.last_name, COALESCE(m.unit, ''), COALESCE(m.role, ''),
-	(SELECT COUNT(DISTINCT COALESCE(mm.unit, sp.user_id)) FROM supporters sp LEFT JOIN memberships mm ON mm.user_id = sp.user_id AND mm.tenant_id = i.tenant_id WHERE sp.issue_id = i.id),
+	(SELECT COUNT(DISTINCT mm.unit) FROM supporters sp JOIN memberships mm ON mm.user_id = sp.user_id AND mm.tenant_id = i.tenant_id AND mm.status = 'approved' WHERE sp.issue_id = i.id),
 	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind != 'status'),
 	EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.issue_id = i.id AND sb.user_id = ? AND sb.active = 1),
 	EXISTS (SELECT 1 FROM supporters sp WHERE sp.issue_id = i.id AND sp.user_id = ?),
 	COALESCE((SELECT e.body FROM entries e WHERE e.issue_id = i.id AND e.kind = 'manager_reply' ORDER BY e.id DESC LIMIT 1), ''),
 	COALESCE((SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' ORDER BY e.id DESC LIMIT 1), i.created_at),
-	COALESCE((SELECT MIN(e.send_at) FROM entries e WHERE e.issue_id = i.id AND e.state = 'scheduled'), '')
+	COALESCE((SELECT MIN(e.send_at) FROM entries e WHERE e.issue_id = i.id AND e.state = 'scheduled'), ''),
+	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state IN ('scheduled', 'queued', 'retrying')),
+	(SELECT COUNT(*) FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'failed')
 	FROM issues i JOIN users u ON u.id = i.author_id
 	LEFT JOIN memberships m ON m.user_id = i.author_id AND m.tenant_id = i.tenant_id`
 
@@ -181,7 +275,8 @@ func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	var created, last, waiting, next string
 	err := row.Scan(&i.ID, &i.TenantID, &i.Number, &i.AuthorID, &i.Title, &i.Category, &i.Visibility, &i.Status, &created, &last,
 		&i.Author.ID, &i.Author.Email, &i.Author.FirstName, &i.Author.LastName, &i.AuthorUnit, &i.AuthorRole,
-		&i.Supporters, &i.Entries, &i.Following, &i.Supporting, &i.LastReply, &waiting, &next)
+		&i.Supporters, &i.Entries, &i.Following, &i.Supporting, &i.LastReply, &waiting, &next, &i.Pending, &i.Failed)
+	i.Affected = i.Supporters
 	i.CreatedAt, i.LastActivityAt, i.WaitingSince = ParseTime(created), ParseTime(last), ParseTime(waiting)
 	if next != "" {
 		i.NextSendAt = ParseTime(next)
@@ -189,13 +284,15 @@ func scanIssue(row interface{ Scan(...any) error }) (Issue, error) {
 	return i, notFound(err)
 }
 
-// visible restricts private issues to their author (admins see everything).
-const visible = ` AND (i.visibility = 'all' OR i.author_id = ? OR ?)`
+// visible is the one rule of who sees an issue: everything public, and private issues only for their
+// author. Administrators and superadministrators get no automatic access to private issues.
+// Callers have already checked that the viewer is an approved member of the community.
+const visible = ` AND (i.visibility = 'all' OR i.author_id = ?)`
 
 // Issue returns one issue by its per-community number, if the viewer may see it.
-func (s *Store) Issue(ctx context.Context, tenantID, number, viewerID int64, admin bool) (Issue, error) {
+func (s *Store) Issue(ctx context.Context, tenantID, number, viewerID int64) (Issue, error) {
 	return scanIssue(s.DB.QueryRowContext(ctx, issueSelect+` WHERE i.tenant_id = ? AND i.number = ?`+visible,
-		viewerID, viewerID, tenantID, number, viewerID, admin))
+		viewerID, viewerID, tenantID, number, viewerID))
 }
 
 // IssueByID returns an issue regardless of visibility (for mail processing).
@@ -211,7 +308,7 @@ func (s *Store) IssueByNumber(ctx context.Context, tenantID, number int64) (Issu
 // Issues lists issues of a community.
 func (s *Store) Issues(ctx context.Context, tenantID int64, f IssueFilter) ([]Issue, error) {
 	q := issueSelect + ` WHERE i.tenant_id = ?` + visible
-	args := []any{f.Viewer, f.Viewer, tenantID, f.Viewer, f.Admin}
+	args := []any{f.Viewer, f.Viewer, tenantID, f.Viewer}
 	switch f.Tab {
 	case "following":
 		q += ` AND EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.issue_id = i.id AND sb.user_id = ? AND sb.active = 1)`
@@ -251,7 +348,7 @@ func (s *Store) Issues(ctx context.Context, tenantID int64, f IssueFilter) ([]Is
 }
 
 // IssueCounts returns the number of issues per list tab for the viewer.
-func (s *Store) IssueCounts(ctx context.Context, tenantID, viewer int64, admin bool) (map[string]int, error) {
+func (s *Store) IssueCounts(ctx context.Context, tenantID, viewer int64) (map[string]int, error) {
 	var all, scheduled, following, mine, waiting int
 	err := s.DB.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(i.status != 'closed'), 0),
@@ -259,22 +356,28 @@ func (s *Store) IssueCounts(ctx context.Context, tenantID, viewer int64, admin b
 		COALESCE(SUM(EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.issue_id = i.id AND sb.user_id = ? AND sb.active = 1)), 0),
 		COALESCE(SUM(i.author_id = ?), 0),
 		COALESCE(SUM(i.status = 'waiting'), 0)
-		FROM issues i WHERE i.tenant_id = ?`+visible, viewer, viewer, tenantID, viewer, admin).Scan(&all, &scheduled, &following, &mine, &waiting)
+		FROM issues i WHERE i.tenant_id = ?`+visible, viewer, viewer, tenantID, viewer).Scan(&all, &scheduled, &following, &mine, &waiting)
 	return map[string]int{"all": all, "scheduled": scheduled, "following": following, "mine": mine, "waiting": waiting}, err
 }
 
 func (s *Store) entry(ctx context.Context, id int64) (Entry, error) {
-	return scanEntry(s.DB.QueryRowContext(ctx, `SELECT `+entryCols+` FROM entries WHERE id = ?`, id))
+	return scanEntry(s.DB.QueryRowContext(ctx, entrySelect+` WHERE e.id = ?`, id))
+}
+
+// EntryRef returns the community and issue an entry belongs to.
+func (s *Store) EntryRef(ctx context.Context, entryID int64) (tenantID, issueID int64, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT tenant_id, issue_id FROM entries WHERE id = ?`, entryID).Scan(&tenantID, &issueID)
+	return tenantID, issueID, notFound(err)
 }
 
 // EntryOf returns an entry of an issue.
 func (s *Store) EntryOf(ctx context.Context, tenantID, issueID, entryID int64) (Entry, error) {
-	return scanEntry(s.DB.QueryRowContext(ctx, `SELECT `+entryCols+` FROM entries WHERE id = ? AND issue_id = ? AND tenant_id = ?`, entryID, issueID, tenantID))
+	return scanEntry(s.DB.QueryRowContext(ctx, entrySelect+` WHERE e.id = ? AND e.issue_id = ? AND e.tenant_id = ?`, entryID, issueID, tenantID))
 }
 
 // Entries returns the timeline of an issue with reactions to messages, as seen by viewer.
 func (s *Store) Entries(ctx context.Context, tenantID, issueID, viewer int64) ([]Entry, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+entryCols+` FROM entries WHERE tenant_id = ? AND issue_id = ? ORDER BY id`, tenantID, issueID)
+	rows, err := s.DB.QueryContext(ctx, entrySelect+` WHERE e.tenant_id = ? AND e.issue_id = ? ORDER BY e.id`, tenantID, issueID)
 	if err != nil {
 		return nil, err
 	}
@@ -337,16 +440,111 @@ func (s *Store) AddEntry(ctx context.Context, tenantID, issueID int64, kind stri
 	return s.entry(ctx, id)
 }
 
-// SetIssueStatus changes the status and records it on the timeline.
-func (s *Store) SetIssueStatus(ctx context.Context, tenantID, issueID int64, status string, actor User) (Entry, error) {
-	if _, err := s.DB.ExecContext(ctx, `UPDATE issues SET status = ?, last_activity_at = ? WHERE id = ? AND tenant_id = ?`, status, s.ts(), issueID, tenantID); err != nil {
+// ErrClosed is returned when something cannot be done in a closed issue.
+var ErrClosed = errors.New("issue is closed")
+
+// PendingError says that closing an issue would cancel messages that wait to go out.
+type PendingError struct{ Pending, InFlight int }
+
+func (e *PendingError) Error() string {
+	return fmt.Sprintf("%d messages to the manager are waiting to be sent", e.Pending)
+}
+
+// CloseResult says what closing an issue did.
+type CloseResult struct {
+	Entry     Entry
+	Cancelled int // messages withdrawn from the queue
+	InFlight  int // messages already being handed to the mail server; they are not withdrawn
+}
+
+// CloseIssue closes an issue in one transaction. Messages to the manager that still wait (scheduled,
+// queued, retrying) are withdrawn only when cancelPending is set; otherwise nothing changes and a
+// *PendingError is returned. A message that is being handed to the mail server right now cannot be
+// taken back: it finishes as sent or failed and is recorded in the history.
+func (s *Store) CloseIssue(ctx context.Context, tenantID, issueID int64, actor User, cancelPending bool) (CloseResult, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return CloseResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.state, COALESCE(o.status, '') FROM entries e LEFT JOIN outbox o ON o.entry_id = e.id
+		WHERE e.issue_id = ? AND e.tenant_id = ? AND e.kind = 'to_manager' AND e.state IN ('scheduled', 'queued', 'retrying')`, issueID, tenantID)
+	if err != nil {
+		return CloseResult{}, err
+	}
+	var waiting, inFlight []int64
+	for rows.Next() {
+		var id int64
+		var state, out string
+		if err := rows.Scan(&id, &state, &out); err != nil {
+			_ = rows.Close()
+			return CloseResult{}, err
+		}
+		if out == "sending" {
+			inFlight = append(inFlight, id)
+		} else {
+			waiting = append(waiting, id)
+		}
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return CloseResult{}, err
+	}
+	if len(waiting)+len(inFlight) > 0 && !cancelPending {
+		return CloseResult{}, &PendingError{Pending: len(waiting) + len(inFlight), InFlight: len(inFlight)}
+	}
+	for _, id := range waiting {
+		if _, err := tx.ExecContext(ctx, `UPDATE entries SET state = 'cancelled' WHERE id = ?`, id); err != nil {
+			return CloseResult{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET status = 'cancelled', claimed_at = NULL WHERE entry_id = ? AND status IN ('pending', 'unsure')`, id); err != nil {
+			return CloseResult{}, err
+		}
+	}
+	id, err := s.statusEntry(ctx, tx, tenantID, issueID, "closed", actor)
+	if err != nil {
+		return CloseResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return CloseResult{}, err
+	}
+	e, err := s.entry(ctx, id)
+	return CloseResult{Entry: e, Cancelled: len(waiting), InFlight: len(inFlight)}, err
+}
+
+// ReopenIssue opens a closed issue again.
+func (s *Store) ReopenIssue(ctx context.Context, tenantID, issueID int64, actor User) (Entry, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
 		return Entry{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	id, err := s.statusEntry(ctx, tx, tenantID, issueID, "waiting", actor)
+	if err != nil {
+		return Entry{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Entry{}, err
+	}
+	return s.entry(ctx, id)
+}
+
+// statusEntry sets the status of an issue and records the change on its timeline.
+func (s *Store) statusEntry(ctx context.Context, tx *sql.Tx, tenantID, issueID int64, status string, actor User) (int64, error) {
+	now := s.ts()
+	if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = ?, last_activity_at = ? WHERE id = ? AND tenant_id = ?`, status, now, issueID, tenantID); err != nil {
+		return 0, err
 	}
 	text := "zamknął(-ęła) sprawę"
 	if status != "closed" {
 		text = "otworzył(a) sprawę ponownie"
 	}
-	return s.AddEntry(ctx, tenantID, issueID, "status", actor.ID, actor.ShortName(), text)
+	res, err := tx.ExecContext(ctx, `INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, created_at) VALUES (?, ?, 'status', ?, ?, ?, ?)`,
+		tenantID, issueID, actor.ID, actor.ShortName(), text, now)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // SetFollow turns following an issue on or off for a user.
@@ -440,9 +638,20 @@ type Notification struct {
 
 // AddNotification stores an in-app notice for a user.
 func (s *Store) AddNotification(ctx context.Context, tenantID, userID, issueID int64, kind, text string) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO notifications (tenant_id, user_id, issue_id, kind, text, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		tenantID, userID, issueID, kind, text, s.ts())
+	_, err := s.AddNotificationOnce(ctx, tenantID, userID, issueID, kind, text, "")
 	return err
+}
+
+// AddNotificationOnce stores a notice unless the user already has one with the same dedupe key
+// (an empty key never matches). It reports whether a new notice was stored.
+func (s *Store) AddNotificationOnce(ctx context.Context, tenantID, userID, issueID int64, kind, text, dedupeKey string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO notifications (tenant_id, user_id, issue_id, kind, text, created_at, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		tenantID, userID, issueID, kind, text, s.ts(), dedupeKey)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
 // UnreadCount returns the number of unread notices.

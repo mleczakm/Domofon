@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/emersion/go-message"
@@ -196,23 +197,28 @@ type Delivery struct {
 
 // Result says what happened to a delivered e-mail.
 type Result struct {
-	Status string // matched, unmatched, ignored, duplicate
-	Tenant store.Tenant
-	Issue  store.Issue
-	Entry  store.Entry
-	Note   string
+	Status     string // matched, unmatched, ignored, duplicate
+	Tenant     store.Tenant
+	Issue      store.Issue
+	Entry      store.Entry
+	Note       string
+	InboundID  int64
+	Late       bool    // a reply to a closed issue
+	Restricted bool    // concerns a private issue: administrators do not see the text
+	Candidates []int64 // communities an ambiguous mail could belong to
 }
 
 // Receiver attaches manager replies to issues.
 type Receiver struct {
-	Store     *store.Store
-	Addr      Addressing
-	DKIM      DKIMVerifier
-	Log       *slog.Logger
-	OnInbound func(ctx context.Context, r Result)
+	Store *store.Store
+	Addr  Addressing
+	DKIM  DKIMVerifier
+	Log   *slog.Logger
 }
 
-// Handle processes one delivery. It is idempotent per Message-ID.
+// Handle processes one delivery. It is idempotent per Message-ID: the de-duplication row, the reply
+// entry, the issue status and the notification job are written in one transaction. Whoever calls it
+// then runs the pending jobs; a mail delivered again after a crash finds them still waiting.
 func (rc *Receiver) Handle(ctx context.Context, d Delivery) (Result, error) {
 	p, err := Parse(d.Raw)
 	if err != nil {
@@ -222,26 +228,26 @@ func (rc *Receiver) Handle(ctx context.Context, d Delivery) (Result, error) {
 	in := store.InMail{
 		MessageID: p.MessageID, EnvelopeTo: d.EnvelopeTo, From: p.From, Subject: p.Subject, Body: p.Body, Raw: d.Raw,
 		TenantID: res.Tenant.ID, IssueID: res.Issue.ID, Status: res.Status, Note: res.Note,
+		Restricted: res.Restricted, Candidates: joinIDs(res.Candidates),
 	}
-	_, fresh, err := rc.Store.SaveInbound(ctx, in)
+	out, err := rc.Store.RecordInbound(ctx, in, managerLabel(p))
 	if err != nil {
 		return Result{}, err
 	}
-	if !fresh {
+	if !out.Fresh {
 		return Result{Status: "duplicate"}, nil
 	}
-	if res.Status == "matched" {
-		label := managerLabel(p)
-		res.Entry, err = rc.Store.AddEntry(ctx, res.Tenant.ID, res.Issue.ID, "manager_reply", 0, label, p.Body)
-		if err != nil {
-			return res, err
-		}
-	}
+	res.Entry, res.Late, res.InboundID = out.Entry, out.Late, out.ID
 	rc.Log.Info("inbound mail", "status", res.Status, "from", p.From, "tenant", res.Tenant.Slug, "issue", res.Issue.Number, "note", res.Note)
-	if rc.OnInbound != nil {
-		rc.OnInbound(ctx, res)
-	}
 	return res, nil
+}
+
+func joinIDs(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ",")
 }
 
 func managerLabel(p Parsed) string {
@@ -268,7 +274,16 @@ func (rc *Receiver) match(ctx context.Context, d Delivery, p Parsed) Result {
 		}
 		tenant = t
 	} else {
-		tenant, ref, ok = rc.matchBySubject(ctx, p)
+		var candidates []store.Tenant
+		tenant, ref, ok, candidates = rc.matchBySubject(ctx, p)
+		if len(candidates) > 1 {
+			// several communities of this manager fit: no community's administrator may read it
+			ids := make([]int64, len(candidates))
+			for i, c := range candidates {
+				ids[i] = c.ID
+			}
+			return Result{Status: "unmatched", Note: "e-mail pasuje do kilku wspólnot; wymaga ręcznej weryfikacji", Candidates: ids}
+		}
 		if tenant.ID == 0 {
 			return Result{Status: "ignored", Note: "nadawca nie jest zarządcą żadnej wspólnoty"}
 		}
@@ -280,21 +295,29 @@ func (rc *Receiver) match(ctx context.Context, d Delivery, p Parsed) Result {
 		return Result{Status: "unmatched", Tenant: tenant, Note: "brak numeru sprawy w wątku i w temacie"}
 	}
 	domain := p.From[strings.LastIndexByte(p.From, '@')+1:]
-	if rc.DKIM != nil && !rc.DKIM(d.Raw, domain) {
-		return Result{Status: "unmatched", Tenant: tenant, Note: "brak ważnego podpisu DKIM domeny " + domain + "; sprawdź, czy list naprawdę jest od zarządcy"}
-	}
 	issue, err := rc.Store.IssueByNumber(ctx, tenant.ID, ref.Number)
 	if err != nil {
+		if rc.DKIM != nil && !rc.DKIM(d.Raw, domain) {
+			return Result{Status: "unmatched", Tenant: tenant, Note: "brak ważnego podpisu DKIM domeny " + domain + "; sprawdź, czy list naprawdę jest od zarządcy"}
+		}
 		return Result{Status: "unmatched", Tenant: tenant, Note: fmt.Sprintf("nie ma sprawy #%d", ref.Number)}
+	}
+	if rc.DKIM != nil && !rc.DKIM(d.Raw, domain) {
+		if issue.Visibility == "private" {
+			return Result{Status: "unmatched", Tenant: tenant, Restricted: true, Note: "brak ważnego podpisu DKIM domeny " + domain + "; treść ukryta"}
+		}
+		return Result{Status: "unmatched", Tenant: tenant, Note: "brak ważnego podpisu DKIM domeny " + domain + "; sprawdź, czy list naprawdę jest od zarządcy"}
 	}
 	return Result{Status: "matched", Tenant: tenant, Issue: issue}
 }
 
 // matchBySubject finds the community among those accepting the sender, using "[Name #123]".
-func (rc *Receiver) matchBySubject(ctx context.Context, p Parsed) (store.Tenant, Ref, bool) {
+// When several communities fit and the subject does not tell them apart, it returns all of them as
+// candidates instead of choosing the first.
+func (rc *Receiver) matchBySubject(ctx context.Context, p Parsed) (store.Tenant, Ref, bool, []store.Tenant) {
 	tenants, err := rc.Store.Tenants(ctx)
 	if err != nil {
-		return store.Tenant{}, Ref{}, false
+		return store.Tenant{}, Ref{}, false, nil
 	}
 	var accepting []store.Tenant
 	for _, t := range tenants {
@@ -303,18 +326,28 @@ func (rc *Receiver) matchBySubject(ctx context.Context, p Parsed) (store.Tenant,
 		}
 	}
 	if len(accepting) == 0 {
-		return store.Tenant{}, Ref{}, false
+		return store.Tenant{}, Ref{}, false, nil
 	}
 	name, number, tagged := ParseSubjectTag(p.Subject)
 	if tagged {
+		var named []store.Tenant
 		for _, t := range accepting {
 			if strings.EqualFold(t.Name, name) {
-				return t, Ref{Slug: t.Slug, Number: number}, true
+				named = append(named, t)
 			}
 		}
+		switch {
+		case len(named) == 1:
+			return named[0], Ref{Slug: named[0].Slug, Number: number}, true, nil
+		case len(named) > 1:
+			return store.Tenant{}, Ref{}, false, named
+		case len(accepting) == 1:
+			return accepting[0], Ref{Slug: accepting[0].Slug, Number: number}, true, nil
+		}
+		return store.Tenant{}, Ref{}, false, accepting
 	}
-	if tagged && len(accepting) == 1 {
-		return accepting[0], Ref{Slug: accepting[0].Slug, Number: number}, true
+	if len(accepting) == 1 {
+		return accepting[0], Ref{}, false, nil
 	}
-	return accepting[0], Ref{}, false
+	return store.Tenant{}, Ref{}, false, accepting
 }
