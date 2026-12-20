@@ -58,10 +58,106 @@
         .finally(function () { button.disabled = false; });
     });
   });
+  var similar = document.querySelector("[data-similar-issues]");
+  if (similar && window.fetch) {
+    var issueForm = similar.closest("form"), title = issueForm.querySelector('[name="title"]');
+    var category = issueForm.querySelector('[name="category"]'), locationField = issueForm.querySelector('[name="location"]');
+    var timer = 0, requestVersion = 0;
+    function findSimilar() {
+      var version = ++requestVersion;
+      clearTimeout(timer);
+      similar.hidden = true;
+      if (title.value.trim().length < 4) return;
+      timer = setTimeout(function () {
+        var query = new URLSearchParams({title:title.value, kategoria:category.value, lokalizacja:locationField.value});
+        fetch(similar.dataset.similarUrl + "?" + query, {credentials:"same-origin"})
+          .then(function (response) { if (!response.ok || response.redirected) throw new Error("similar"); return response.json(); })
+          .then(function (data) {
+            if (version !== requestVersion || !Array.isArray(data.suggestions) || !data.suggestions.length) return;
+            similar.replaceChildren();
+            var heading = document.createElement("strong"); heading.textContent = "Podobne otwarte sprawy"; similar.append(heading);
+            var list = document.createElement("ul");
+            data.suggestions.forEach(function (item) {
+              if (!Number.isSafeInteger(item.number) || item.number < 1 || typeof item.url !== "string") return;
+              var target = new URL(item.url, location.origin);
+              var prefix = similar.dataset.similarUrl.replace(/sprawy\/podobne$/, "sprawy/");
+              if (target.origin !== location.origin || target.pathname !== prefix + item.number) return;
+              var li = document.createElement("li"), link = document.createElement("a");
+              link.href = target.href; link.target = "_blank"; link.rel = "noopener";
+              link.textContent = "#" + item.number + " " + item.title + (item.can_join ? " — otwórz i dołącz" : " — otwórz sprawę");
+              li.append(link); list.append(li);
+            });
+            if (!list.childElementCount) return;
+            similar.append(list); var note = document.createElement("p"); note.className = "hint"; note.textContent = "Otwórz sprawę w nowej karcie lub kontynuuj zgłoszenie osobno. Wpisany tekst zostanie tutaj."; similar.append(note); similar.hidden = false;
+          }).catch(function () { if (version === requestVersion) similar.hidden = true; });
+      }, 350);
+    }
+    [title, category, locationField].forEach(function (field) { field.addEventListener("input", findSimilar); field.addEventListener("change", findSimilar); });
+  }
+  document.querySelectorAll("[data-attachment-picker]").forEach(function (picker) {
+    var form = picker.closest("form"), input = picker.querySelector('input[type="file"]');
+    var list = picker.querySelector("[data-attachment-list]"), status = picker.querySelector("[data-attachment-status]");
+    var csrf = form.querySelector('input[name="_csrf"]');
+    if (!window.fetch || !window.FormData || !csrf) return;
+    picker.hidden = false;
+    var busy = false, uploadedBytes = 0;
+    function setBusy(value) {
+      busy = value; input.disabled = value;
+      form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled = value; });
+    }
+    function fail(message) { status.textContent = message || "Nie udało się dodać załącznika. Spróbuj ponownie."; }
+    function json(response) {
+      if (response.redirected) throw new Error("Nie udało się sprawdzić dostępu.");
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok) throw new Error(data.error || "Nie udało się dodać załącznika.");
+        return data;
+      });
+    }
+    function addRow(file) {
+      if (!Number.isSafeInteger(file.id) || file.id < 1 || typeof file.url !== "string") throw new Error("Nieprawidłowa odpowiedź serwera.");
+      var link = new URL(file.url, location.origin);
+      if (link.origin !== location.origin || link.pathname !== picker.dataset.uploadUrl + "/" + file.id) throw new Error("Nieprawidłowy adres załącznika.");
+      var row = document.createElement("div"), label = document.createElement("span"), hidden = document.createElement("input"), remove = document.createElement("button");
+      row.className = "row"; label.textContent = file.name + " · " + Math.ceil(file.size / 1024) + " KB";
+      hidden.type = "hidden"; hidden.name = "attachment"; hidden.value = String(file.id);
+      remove.type = "button"; remove.className = "btn"; remove.textContent = "Usuń"; remove.setAttribute("aria-label", "Usuń załącznik " + file.name);
+      row.append(label, hidden, remove);
+      if (file.image) { var image = document.createElement("img"); image.className = "attachment-thumb"; image.src = link.href; image.alt = "Podgląd: " + file.name; row.append(image); }
+      list.append(row); uploadedBytes += file.size;
+      remove.addEventListener("click", function () {
+        if (busy) return;
+        setBusy(true); status.textContent = "Usuwanie załącznika…";
+        fetch(link.pathname + "/usun", {method:"POST", credentials:"same-origin", body:new URLSearchParams({_csrf:csrf.value})})
+          .then(json).then(function () { uploadedBytes -= file.size; row.remove(); status.textContent = "Załącznik usunięty."; })
+          .catch(function (err) { fail(err.message); }).finally(function () { setBusy(false); });
+      });
+    }
+    input.addEventListener("change", async function () {
+      if (busy || !input.files.length) return;
+      var files = Array.from(input.files);
+      if (list.querySelectorAll('input[name="attachment"]').length + files.length > 3) { fail("Możesz dodać najwyżej 3 pliki."); input.value = ""; return; }
+      setBusy(true);
+      try {
+        for (var file of files) {
+          if (file.size > 12 * 1024 * 1024) throw new Error("Plik jest za duży do przesłania.");
+          status.textContent = "Dodawanie: " + file.name + "…";
+          var data = new FormData(); data.append("_csrf", csrf.value); data.append("file", file);
+          var uploaded = await fetch(picker.dataset.uploadUrl, {method:"POST", credentials:"same-origin", body:data}).then(json);
+          addRow(uploaded);
+          if (uploadedBytes > 10 * 1024 * 1024) { fail("Pliki przekraczają łącznie 10 MB. Usuń jeden z nich przed wysłaniem."); return; }
+        }
+        status.textContent = "Załączniki gotowe do wysłania.";
+      } catch (err) { fail(err.message); }
+      finally { input.value = ""; setBusy(false); }
+    });
+    form.addEventListener("submit", function (event) {
+      if (busy || uploadedBytes > 10 * 1024 * 1024) { event.preventDefault(); fail("Poczekaj na pliki lub zmniejsz łączny rozmiar załączników."); }
+    });
+  });
   var submittingForms = new WeakSet();
   document.addEventListener("submit", function (event) {
     var form = event.target;
-    if (!form.matches("form[data-single-submit]")) return;
+    if (event.defaultPrevented || !form.matches("form[data-single-submit]")) return;
     if (submittingForms.has(form)) { event.preventDefault(); return; }
     submittingForms.add(form);
     setTimeout(function () { form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled = true; }); }, 0);
