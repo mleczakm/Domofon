@@ -241,11 +241,12 @@
   var issueNumber = root.getAttribute("data-issue");
   var newbar = document.querySelector(".newbar");
 
+  // A quiet message in the corner: announced once by the live region around it, never takes focus, can be
+  // closed, and stays while the pointer or the keyboard is on it.
   function toast(text, url) {
     if (!toasts) return;
     var el = document.createElement("div");
     el.className = "toast";
-    el.setAttribute("role", "status");
     var span = document.createElement("span");
     span.textContent = text + " ";
     el.appendChild(span);
@@ -253,10 +254,24 @@
       var a = document.createElement("a");
       a.href = url;
       a.textContent = "Zobacz";
-      el.appendChild(a);
+      span.appendChild(a);
     }
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "toast-close";
+    close.setAttribute("aria-label", "Zamknij powiadomienie");
+    close.textContent = "×";
+    close.addEventListener("click", function () { el.remove(); });
+    el.appendChild(close);
+    while (toasts.children.length >= 3) toasts.removeChild(toasts.firstChild);
     toasts.appendChild(el);
-    setTimeout(function () { el.remove(); }, 9000);
+    var timer;
+    function later() { clearTimeout(timer); timer = setTimeout(function () { el.remove(); }, 12000); }
+    el.addEventListener("mouseenter", function () { clearTimeout(timer); });
+    el.addEventListener("mouseleave", later);
+    el.addEventListener("focusin", function () { clearTimeout(timer); });
+    el.addEventListener("focusout", later);
+    later();
   }
 
   function setUnread(n) {
@@ -264,7 +279,7 @@
     badge.textContent = String(n);
     badge.hidden = n < 1;
     var btn = badge.closest("a");
-    if (btn) btn.setAttribute("aria-label", "Powiadomienia: " + n + " nowe");
+    if (btn) btn.setAttribute("aria-label", "Powiadomienia, nieprzeczytane: " + n);
   }
 
   var refreshSerial = 0;

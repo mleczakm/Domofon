@@ -279,10 +279,12 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.ok(await jan.getByText('Wiadomość zaplanowana.',{exact:false}).isVisible());
     assert.equal(await jan.getByText('Do tego czasu sąsiedzi mogą ją poprzeć',{exact:false}).count(),0);
     assert.ok(await jan.getByRole('button',{name:'Wyślij teraz'}).isVisible());
-    assert.ok(await jan.getByRole('button',{name:'Wycofaj',exact:true}).isVisible());
+    assert.ok(await jan.locator('summary',{hasText:'Wycofaj'}).isVisible());
     assert.equal(await jan.getByRole('button',{name:'Popieram',exact:true}).count(),0);
     assert.ok(await jan.getByText('Prywatną wiadomość możesz wysłać wcześniej albo wycofać.').isVisible());
-    await jan.getByRole('button',{name:'Wycofaj',exact:true}).click();
+    await jan.locator('summary',{hasText:'Wycofaj'}).click();
+    assert.ok(await jan.getByText('Nie zostanie wysłana do zarządcy',{exact:false}).isVisible());
+    await jan.getByRole('button',{name:'Tak, wycofaj wiadomość'}).click();
     assert.ok(await jan.getByText('Wycofana, nie wysłano').isVisible());
     await jan.goto(url+'/slowackiego2/sprawy/nowa');
     await jan.locator('#title').fill('Test wysyłki natychmiastowej');

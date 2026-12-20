@@ -6,6 +6,6 @@
 {{range .Data}}
 <a class="card row" href="{{.Path $slug}}" style="text-decoration:none;color:inherit;padding:14px 18px{{if not .Read}};border-color:var(--bell-line);background:var(--bell-soft){{end}}">
 <span style="flex:1">{{.Text}}</span><span class="muted">{{human .CreatedAt}}</span></a>
-{{else}}<div class="card empty">Brak powiadomień. Obserwuj sprawy dzwoneczkiem, żeby je dostawać.</div>{{end}}
+{{else}}<div class="card empty empty-state"><h2>Nie masz nowych powiadomień</h2><p>Dostaniesz je, gdy zarządca odpowie w obserwowanej sprawie albo gdy coś zmieni się w Twoich sprawach. Obserwujesz sprawę, klikając przy niej dzwoneczek.</p><div class="row"><a class="btn" href="/{{.Tenant.Slug}}/">Przejdź do spraw</a></div></div>{{end}}
 </div>
 {{end}}

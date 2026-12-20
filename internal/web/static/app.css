@@ -621,3 +621,27 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border: 2px solid va
 .auth-join { background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
 .auth-join h2 { font-size: 17px; margin-bottom: 4px; }
 .auth-join p { color: var(--muted); }
+
+/* ===== Panel (UX brief P1.2) ===== */
+.empty-state { text-align: left; display: flex; flex-direction: column; gap: 10px; padding: 26px; color: var(--muted); }
+.empty-state h2 { font-size: 19px; color: var(--ink); }
+.empty-state .row { margin-top: 4px; }
+.toast { align-items: center; }
+.toast span { flex: 1; }
+.toast-close { flex: none; width: 32px; height: 32px; border-radius: 10px; border: 0; background: rgb(255 255 255 / .14); color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+.toast-close:hover { background: rgb(255 255 255 / .24); }
+.confirm-inline > summary { list-style: none; display: inline-flex; }
+.confirm-inline > summary::-webkit-details-marker { display: none; }
+.confirm-inline[open] > summary { background: var(--danger-soft); }
+.confirm-inline > .notice { margin-top: 10px; }
+.delay-hint { display: flex; flex-direction: column; gap: 6px; }
+.delay-hint b, #visibility-hint b { color: var(--ink-2); }
+@media (max-width: 640px) {
+  table.t.cards, .t.cards tbody, .t.cards tr, .t.cards th, .t.cards td { display: block; width: 100% !important; }
+  .t.cards { background: none; border: 0; box-shadow: none; overflow: visible; }
+  .t.cards thead { display: none; }
+  .t.cards tr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow-sm); }
+  .t.cards td { padding: 4px 0; border: 0; overflow-wrap: anywhere; }
+  .t.cards td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 600; }
+  .tablebox:has(.t.cards) { overflow: visible; }
+}
