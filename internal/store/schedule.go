@@ -10,6 +10,11 @@ import (
 // ScheduleMessage queues a message to the manager that goes out at sendAt.
 // It refuses a closed issue.
 func (s *Store) ScheduleMessage(ctx context.Context, tenantID, issueID, authorID int64, label, body string, sendAt time.Time) (Entry, error) {
+	return s.ScheduleMessageWith(ctx, tenantID, issueID, authorID, label, body, sendAt, nil)
+}
+
+// ScheduleMessageWith also attaches files the author uploaded earlier, in the same transaction.
+func (s *Store) ScheduleMessageWith(ctx context.Context, tenantID, issueID, authorID int64, label, body string, sendAt time.Time, attach []int64) (Entry, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Entry{}, err
@@ -29,6 +34,9 @@ func (s *Store) ScheduleMessage(ctx context.Context, tenantID, issueID, authorID
 		return Entry{}, err
 	}
 	id, _ := res.LastInsertId()
+	if err := s.attachTx(ctx, tx, tenantID, issueID, id, authorID, attach); err != nil {
+		return Entry{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE issues SET last_activity_at = ? WHERE id = ? AND tenant_id = ?`, now, issueID, tenantID); err != nil {
 		return Entry{}, err
 	}

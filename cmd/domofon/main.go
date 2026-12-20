@@ -4,7 +4,7 @@
 //	domofon tenant-create <slug> "<name>" <manager e-mail> [allowed domain]
 //	domofon tenant-admin <slug> <user e-mail>
 //	domofon superadmin <user e-mail> "<first name>" "<last name>"
-//	domofon backup <path>
+//	domofon backup <path>   (database copy; attachments to <path>.files/)
 package main
 
 import (
@@ -55,6 +55,12 @@ func run(log *slog.Logger, args []string) error {
 		return err
 	}
 	defer st.Close()
+	if cfg.FilesDir != "" {
+		st.FilesDir = cfg.FilesDir
+	}
+	if err := os.MkdirAll(st.FilesDir, 0o750); err != nil {
+		return err
+	}
 
 	cmd := "serve"
 	if len(args) > 0 {
@@ -75,7 +81,16 @@ func run(log *slog.Logger, args []string) error {
 		if len(args) != 1 {
 			return errors.New("usage: domofon backup <path>")
 		}
-		return st.Backup(ctx, args[0])
+		if err := st.Backup(ctx, args[0]); err != nil {
+			return err
+		}
+		// the attachments go next to the database copy: <path>.files/
+		n, err := st.BackupFiles(ctx, args[0]+".files")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("database copy %s, %d attachment files in %s.files\n", args[0], n, args[0])
+		return nil
 	}
 	return fmt.Errorf("unknown command %q", cmd)
 }

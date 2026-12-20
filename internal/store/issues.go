@@ -110,6 +110,8 @@ type Entry struct {
 	Frozen     bool   // the counts were saved when the message went to the queue
 	Mine       string // the viewer's reaction: support, object or ""
 	Objections []Objection
+
+	Attachments []Attachment // files of the message, filled by Entries
 }
 
 // Pending reports whether the message still waits to leave: scheduled, queued or retrying.
@@ -258,6 +260,7 @@ type NewIssue struct {
 	Title, Category, Visibility, Body string
 	Location                          string // optional, up to 100 characters
 	SendAt                            time.Time
+	Attach                            []int64 // files uploaded earlier by the author
 }
 
 // CreateIssueWith adds an issue with its first message; the author follows and supports it.
@@ -289,6 +292,9 @@ func (s *Store) CreateIssueWith(ctx context.Context, tenantID int64, author User
 		return Issue{}, Entry{}, err
 	}
 	entryID, _ := res.LastInsertId()
+	if err := s.attachTx(ctx, tx, tenantID, issueID, entryID, author.ID, n.Attach); err != nil {
+		return Issue{}, Entry{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (issue_id, user_id, active) VALUES (?, ?, 1)`, issueID, author.ID); err != nil {
 		return Issue{}, Entry{}, err
 	}
@@ -557,7 +563,12 @@ func (s *Store) Entries(ctx context.Context, tenantID, issueID, viewer int64) ([
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	files, err := s.issueAttachments(ctx, tenantID, issueID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
+		out[i].Attachments = files[out[i].ID]
 		if out[i].Kind == "to_manager" {
 			if err := s.fillReactions(ctx, tenantID, &out[i], viewer); err != nil {
 				return nil, err
@@ -570,8 +581,13 @@ func (s *Store) Entries(ctx context.Context, tenantID, issueID, viewer int64) ([
 // AddEntry appends a comment, status note or manager reply to an issue's timeline.
 // A manager reply marks the issue answered. Messages to the manager use ScheduleMessage.
 func (s *Store) AddEntry(ctx context.Context, tenantID, issueID int64, kind string, authorID int64, label, body string) (Entry, error) {
+	return s.AddEntryWith(ctx, tenantID, issueID, kind, authorID, label, body, nil)
+}
+
+// AddEntryWith is AddEntry with files the author uploaded earlier (their ids).
+func (s *Store) AddEntryWith(ctx context.Context, tenantID, issueID int64, kind string, authorID int64, label, body string, attach []int64) (Entry, error) {
 	if kind == "to_manager" {
-		return s.ScheduleMessage(ctx, tenantID, issueID, authorID, label, body, s.Now())
+		return s.ScheduleMessageWith(ctx, tenantID, issueID, authorID, label, body, s.Now(), attach)
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -589,6 +605,9 @@ func (s *Store) AddEntry(ctx context.Context, tenantID, issueID int64, kind stri
 		return Entry{}, err
 	}
 	id, _ := res.LastInsertId()
+	if err := s.attachTx(ctx, tx, tenantID, issueID, id, authorID, attach); err != nil {
+		return Entry{}, err
+	}
 	if kind == "manager_reply" {
 		var from string
 		if err = tx.QueryRowContext(ctx, `SELECT status FROM issues WHERE id = ? AND tenant_id = ?`, issueID, tenantID).Scan(&from); err == nil {

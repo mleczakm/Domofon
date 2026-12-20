@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
@@ -32,8 +34,20 @@ type SMTPConfig struct {
 // Enabled reports whether a server is configured; without it mail is only logged.
 func (c SMTPConfig) Enabled() bool { return c.Host != "" }
 
+// File is an attachment of an outgoing message.
+type File struct {
+	Name string
+	MIME string
+	Data []byte
+}
+
 // Compose renders an RFC 5322 message with a UTF-8 quoted-printable text body.
 func Compose(from string, m store.OutMail, now time.Time) []byte {
+	return ComposeWith(from, m, nil, now)
+}
+
+// ComposeWith renders the message with attachments (multipart/mixed) when there are any.
+func ComposeWith(from string, m store.OutMail, files []File, now time.Time) []byte {
 	var b bytes.Buffer
 	h := func(k, v string) {
 		if v != "" {
@@ -50,12 +64,43 @@ func Compose(from string, m store.OutMail, now time.Time) []byte {
 	h("References", m.References)
 	h("Auto-Submitted", autoSubmitted(m))
 	h("MIME-Version", "1.0")
-	h("Content-Type", "text/plain; charset=utf-8")
-	h("Content-Transfer-Encoding", "quoted-printable")
+	text := func(w *bytes.Buffer) {
+		qp := quotedprintable.NewWriter(w)
+		_, _ = qp.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")))
+		_ = qp.Close()
+	}
+	if len(files) == 0 {
+		h("Content-Type", "text/plain; charset=utf-8")
+		h("Content-Transfer-Encoding", "quoted-printable")
+		b.WriteString("\r\n")
+		text(&b)
+		return b.Bytes()
+	}
+	mw := multipart.NewWriter(&b)
+	h("Content-Type", "multipart/mixed; boundary="+mw.Boundary())
 	b.WriteString("\r\n")
-	qp := quotedprintable.NewWriter(&b)
-	_, _ = qp.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")))
-	_ = qp.Close()
+	part, _ := mw.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {"text/plain; charset=utf-8"},
+		"Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	var tb bytes.Buffer
+	text(&tb)
+	_, _ = part.Write(tb.Bytes())
+	for _, f := range files {
+		name := mime.QEncoding.Encode("utf-8", f.Name)
+		part, _ := mw.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {f.MIME + "; name=\"" + name + "\""},
+			"Content-Disposition":       {"attachment; filename=\"" + name + "\""},
+			"Content-Transfer-Encoding": {"base64"},
+		})
+		enc := base64.StdEncoding.EncodeToString(f.Data)
+		for len(enc) > 76 {
+			_, _ = part.Write([]byte(enc[:76] + "\r\n"))
+			enc = enc[76:]
+		}
+		_, _ = part.Write([]byte(enc + "\r\n"))
+	}
+	_ = mw.Close()
 	return b.Bytes()
 }
 
@@ -288,9 +333,37 @@ func (s *Sender) deliver(ctx context.Context, m store.OutMail) error {
 	if _, err := mail.ParseAddress(m.To); err != nil {
 		return &SendError{Kind: store.Permanent, Err: fmt.Errorf("invalid recipient %q: %w", m.To, err)}
 	}
-	msg := Compose(s.SMTP.From, m, time.Now())
+	files, err := s.attachments(ctx, m)
+	if err != nil {
+		return err
+	}
+	msg := ComposeWith(s.SMTP.From, m, files, time.Now())
 	if s.Transport != nil {
 		return s.Transport.Send(ctx, m.To, msg)
 	}
 	return s.SMTP.Send(ctx, m.To, msg)
+}
+
+// attachments loads the files of the message to the manager this mail carries. A file that cannot be read
+// fails the delivery for good: sending the message without it would hide part of what the author wrote.
+func (s *Sender) attachments(ctx context.Context, m store.OutMail) ([]File, error) {
+	if m.EntryID == 0 || m.Kind != "manager" {
+		return nil, nil
+	}
+	list, err := s.Store.EntryAttachments(ctx, m.EntryID)
+	if err != nil {
+		return nil, &SendError{Kind: store.Transient, Err: err}
+	}
+	var out []File
+	for _, a := range list {
+		if a.State != "attached" || a.Origin != "upload" {
+			continue
+		}
+		data, err := s.Store.ReadAttachment(a)
+		if err != nil {
+			return nil, &SendError{Kind: store.Permanent, Err: fmt.Errorf("attachment %d is not readable: %w", a.ID, err)}
+		}
+		out = append(out, File{Name: a.Name, MIME: a.MIME, Data: data})
+	}
+	return out, nil
 }

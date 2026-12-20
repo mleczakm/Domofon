@@ -16,9 +16,11 @@ import (
 type Config struct {
 	Addr         string
 	DatabasePath string
-	BaseURL      *url.URL
-	Secret       []byte
-	Production   bool
+	// FilesDir keeps attachments; by default the "files" folder next to the database.
+	FilesDir   string
+	BaseURL    *url.URL
+	Secret     []byte
+	Production bool
 
 	MailDomain     string
 	MailFromName   string
@@ -47,6 +49,7 @@ func Load() (Config, error) {
 	c := Config{
 		Addr:                env("ADDR", ":8080"),
 		DatabasePath:        env("DATABASE_PATH", "data/domofon.db"),
+		FilesDir:            os.Getenv("FILES_DIR"),
 		Production:          env("APP_ENV", "development") == "production",
 		MailFromName:        env("MAIL_FROM_NAME", "Domofon"),
 		MailDailyLimit:      envInt("MAIL_DAILY_LIMIT", 300),

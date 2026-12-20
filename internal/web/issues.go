@@ -226,7 +226,15 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	when := sendAt(f.Delay, s.Store.Now())
-	issue, entry, err := s.Store.CreateIssueWith(ctx, t.ID, *u, store.NewIssue{Title: f.Title, Category: f.Category, Visibility: f.Visibility, Body: f.Body, Location: f.Location, SendAt: when})
+	issue, entry, err := s.Store.CreateIssueWith(ctx, t.ID, *u, store.NewIssue{Title: f.Title, Category: f.Category, Visibility: f.Visibility, Body: f.Body, Location: f.Location, SendAt: when, Attach: attachmentIDs(r)})
+	var refused store.ErrAttachment
+	if errors.As(err, &refused) {
+		f.Errors["attachment"] = refused.Error()
+		v := s.view(w, r, "Nowa sprawa", f)
+		v.Nav = "issues"
+		s.render(w, r, http.StatusUnprocessableEntity, "issue_new.html", v)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -401,7 +409,12 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.FollowIfUnset(ctx, issue.ID, u.ID)
 	if kind == "comment" {
-		entry, err := s.Store.AddEntry(ctx, t.ID, issue.ID, "comment", u.ID, u.ShortName(), body)
+		entry, err := s.Store.AddEntryWith(ctx, t.ID, issue.ID, "comment", u.ID, u.ShortName(), body, attachmentIDs(r))
+		var refused store.ErrAttachment
+		if errors.As(err, &refused) {
+			reject(refused.Error())
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -412,7 +425,12 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	choice := formDelay(r, t.SendDelay)
 	when := sendAt(choice, s.Store.Now())
-	entry, err := s.Store.ScheduleMessage(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when)
+	entry, err := s.Store.ScheduleMessageWith(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when, attachmentIDs(r))
+	var refused store.ErrAttachment
+	if errors.As(err, &refused) {
+		reject(refused.Error())
+		return
+	}
 	if errors.Is(err, store.ErrClosed) {
 		reject("Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
 		return
