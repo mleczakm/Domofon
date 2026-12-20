@@ -213,7 +213,7 @@ func (s *Server) afterDelivery(ctx context.Context, r store.DeliveryResult) {
 	}
 	switch r.State {
 	case "sent":
-		s.notify(ctx, event{Kind: "sent", Tenant: &t, Issue: issue, Entry: entry, ActorID: entry.AuthorID}, nil)
+		s.notify(ctx, event{Kind: "sent", Tenant: &t, Issue: issue, Entry: entry}, nil) // the author hears it too: sending is asynchronous
 	case "failed":
 		s.notify(ctx, event{Kind: "delivery_failed", Tenant: &t, Issue: issue, Entry: entry}, nil)
 	default:

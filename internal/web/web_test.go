@@ -67,6 +67,21 @@ func (f *fakeTransport) accepted(to string) int {
 	return n
 }
 
+// threaded counts accepted messages to the manager of a community (their Message-ID starts with its slug).
+func (f *fakeTransport) threaded(slug string) int { return f.withHeader("Message-ID: <" + slug + ".") }
+
+func (f *fakeTransport) withHeader(h string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, m := range f.msgs {
+		if strings.Contains(string(m), h) {
+			n++
+		}
+	}
+	return n
+}
+
 // flush runs the sender once, as the background loop would.
 func (e *env) flush() { e.sender.Flush(context.Background()) }
 
