@@ -183,6 +183,8 @@ func (s *Server) sendPush(ctx context.Context, notificationID int64) error {
 	link := "/" + t.Slug + "/powiadomienia"
 	if n.IssueID > 0 {
 		link = fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number)
+	} else if n.Kind == "announcement" {
+		link = "/" + t.Slug + "/ogloszenia"
 	}
 	payload, _ := json.Marshal(map[string]string{"title": title, "body": body, "url": link, "tag": "n-" + strconv.FormatInt(n.ID, 10)})
 	devs, err := s.Store.PushDevices(ctx, n.UserID)

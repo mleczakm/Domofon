@@ -63,3 +63,24 @@ CREATE TABLE mail_tests (
     requested_at TEXT    NOT NULL,
     replied_at   TEXT
 );
+
+-- B20: announcements (no issue, no mail to the manager)
+CREATE TABLE announcements (
+    id           INTEGER PRIMARY KEY,
+    tenant_id    INTEGER NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+    title        TEXT    NOT NULL,
+    body         TEXT    NOT NULL,
+    audience     TEXT    NOT NULL DEFAULT 'all' CHECK (audience IN ('all', 'owners', 'residents', 'units')),
+    units_list   TEXT    NOT NULL DEFAULT '',
+    pinned       INTEGER NOT NULL DEFAULT 0,
+    deliver      TEXT    NOT NULL DEFAULT 'app' CHECK (deliver IN ('app', 'email')),
+    state        TEXT    NOT NULL DEFAULT 'draft' CHECK (state IN ('draft', 'scheduled', 'published', 'archived')),
+    publish_at   TEXT,
+    expires_at   TEXT,
+    created_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    created_at   TEXT    NOT NULL,
+    published_at TEXT,
+    edited_at    TEXT,
+    archived_at  TEXT
+);
+CREATE INDEX announcements_tenant ON announcements (tenant_id, state, id);
