@@ -27,13 +27,19 @@ func (s *Server) enqueueNotice(ctx context.Context, tenantID int64, to, subject,
 }
 
 func (s *Server) enqueue(ctx context.Context, m store.OutMail) error {
+	_, err := s.enqueueAdded(ctx, m)
+	return err
+}
+
+// enqueueAdded reports whether the mail was new: a second one with the same dedupe key is ignored.
+func (s *Server) enqueueAdded(ctx context.Context, m store.OutMail) (bool, error) {
 	m.FromName = s.Cfg.MailFromName
 	m.MessageID = s.Addr.GenericMessageID("n", auth.RandomToken(12))
 	added, err := s.Store.EnqueueNew(ctx, m)
 	if err == nil && added {
 		s.wakeSender()
 	}
-	return err
+	return added, err
 }
 
 func (s *Server) issueURL(t *store.Tenant, number int64) string {

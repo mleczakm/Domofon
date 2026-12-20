@@ -335,3 +335,5 @@ func TestLocationIsSavedPreviewedAndMailed(t *testing.T) {
 		t.Fatalf("long location accepted: %+v", pv)
 	}
 }
+
+func jsonUnmarshal(raw []byte, v any) error { return json.Unmarshal(raw, v) }

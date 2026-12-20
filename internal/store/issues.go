@@ -72,6 +72,10 @@ type Issue struct {
 	ResolvedAt     time.Time
 	ReopenedCount  int
 	Location       string
+
+	// filled for issues that wait for the manager (list pages and the issue page)
+	WaitingDays  int // working days of silence
+	WaitingLevel int // thresholds reached, 0–4: 1 badge, 2 nudge may be proposed, 3 administration, 4 escalation may be proposed
 }
 
 // Closed reports whether the issue is closed.
@@ -355,8 +359,14 @@ const visible = ` AND (i.visibility = 'all' OR i.author_id = ?)`
 
 // Issue returns one issue by its per-community number, if the viewer may see it.
 func (s *Store) Issue(ctx context.Context, tenantID, number, viewerID int64) (Issue, error) {
-	return scanIssue(s.DB.QueryRowContext(ctx, issueSelect+` WHERE i.tenant_id = ? AND i.number = ?`+visible,
+	i, err := scanIssue(s.DB.QueryRowContext(ctx, issueSelect+` WHERE i.tenant_id = ? AND i.number = ?`+visible,
 		viewerID, viewerID, tenantID, number, viewerID))
+	if err != nil {
+		return i, err
+	}
+	list := []Issue{i}
+	err = s.fillWaiting(ctx, tenantID, list)
+	return list[0], err
 }
 
 // IssueByID returns an issue regardless of visibility (for mail processing).
@@ -487,6 +497,9 @@ func (s *Store) IssuePage(ctx context.Context, tenantID int64, f IssueFilter) (I
 		return out, err
 	}
 	rows.Close()
+	if err := s.fillWaiting(ctx, tenantID, out.Issues); err != nil {
+		return out, err
+	}
 	return out, s.fillUnread(ctx, tenantID, f.Viewer, out.Issues)
 }
 

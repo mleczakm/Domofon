@@ -110,6 +110,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.S
 	go sender.Run(ctx)
 	go srv.RunDispatcher(ctx)
 	go srv.RunJobs(ctx)
+	go srv.RunReminders(ctx)
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()

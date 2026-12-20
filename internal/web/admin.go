@@ -281,6 +281,15 @@ func (s *Server) saveTenantSettings(w http.ResponseWriter, r *http.Request) {
 	upd := *t
 	upd.Name, upd.Address, upd.ManagerEmails, upd.AllowedSenderDomains = name, address, managers, domains
 	upd.SendDelay = formDelay(r, t.SendDelay)
+	days, escalation, bad := readReminderSettings(r, t)
+	for _, f := range []string{"reminder_days", "escalation_email"} {
+		if msg := bad[f]; msg != "" {
+			s.setFlash(w, msg+" Nic nie zapisano.")
+			http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
+			return
+		}
+	}
+	upd.ReminderDays, upd.EscalationEmail = days, escalation
 	if err := s.Store.UpdateTenantSettings(ctx, upd); err != nil {
 		s.fail(w, r, err)
 		return
@@ -297,7 +306,8 @@ func (s *Server) saveTenantSettings(w http.ResponseWriter, r *http.Request) {
 		name string
 		diff bool
 	}{{"nazwa", upd.Name != t.Name}, {"adres", upd.Address != t.Address}, {"adresy zarządcy", upd.ManagerEmails != t.ManagerEmails},
-		{"domeny nadawców", upd.AllowedSenderDomains != t.AllowedSenderDomains}, {"opóźnienie wysyłki", upd.SendDelay != t.SendDelay}} {
+		{"domeny nadawców", upd.AllowedSenderDomains != t.AllowedSenderDomains}, {"opóźnienie wysyłki", upd.SendDelay != t.SendDelay},
+		{"progi przypomnień", upd.ReminderDays != t.ReminderDays}, {"adres eskalacji", upd.EscalationEmail != t.EscalationEmail}} {
 		if c.diff {
 			changed = append(changed, c.name)
 		}
