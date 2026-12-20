@@ -15,6 +15,8 @@
     if (!selected || !delay || !hint || !button) return;
     var comment = selected.value === "comment";
     delay.hidden = comment;
+    var previewButton = document.querySelector("[data-preview-button]");
+    if (previewButton) previewButton.hidden = comment;
     hint.textContent = comment ? "Komentarz widzą osoby mające dostęp do sprawy. Nie jest wysyłany do zarządcy." : "Wiadomość zostanie przygotowana do wysyłki do zarządcy i będzie widoczna osobom mającym dostęp do sprawy.";
     button.textContent = comment ? "Dodaj komentarz" : (delay.querySelector("select").selectedIndex ? "Zaplanuj" : "Wyślij do zarządcy");
   }
@@ -22,6 +24,40 @@
   var delaySelect = document.querySelector("[data-delay] select");
   if (delaySelect) delaySelect.addEventListener("change", updateKind);
   updateKind();
+  document.querySelectorAll("form[data-preview-url]").forEach(function (form) {
+    var button = form.querySelector("[data-preview-button]");
+    var result = form.querySelector("[data-preview-result]");
+    if (!button || !result) return;
+    var sequence = 0;
+    function updateAvailability() {
+      var selected = form.querySelector('input[name="kind"]:checked');
+      button.hidden = !!selected && selected.value === "comment";
+    }
+    updateAvailability();
+    function invalidate() { sequence++; result.hidden = true; updateAvailability(); }
+    form.addEventListener("input", invalidate);
+    form.addEventListener("change", invalidate);
+    button.addEventListener("click", function () {
+      var version = ++sequence;
+      button.disabled = true;
+      result.hidden = false;
+      result.textContent = "Ładowanie podglądu…";
+      fetch(form.dataset.previewUrl, {method:"POST", body:new FormData(form), credentials:"same-origin", headers:{Accept:"application/json"}})
+        .then(function (response) { if (!response.ok || response.redirected) throw new Error("preview"); return response.json(); })
+        .then(function (data) {
+          if (version !== sequence) return;
+          if (!data.ok || !data.preview) {
+            var errors = Object.values(data.errors || {});
+            result.textContent = errors.length ? errors.join(" ") : "Nie udało się przygotować podglądu. Sprawdź formularz.";
+          } else {
+            var p = data.preview;
+            result.textContent = "Do: " + (p.to || "brak adresu") + "\nOd: " + p.from + "\nTemat: " + p.subject + "\n" + p.scope + "\nTermin: " + p.send_label + (p.recipient_ok ? "" : "\nBrak poprawnego adresu zarządcy — wysyłka się nie powiedzie.") + (p.counts_variable ? "\n" + p.counts_note : "") + "\n\n" + p.body;
+          }
+          result.focus();
+        }).catch(function () { if (version === sequence) { result.textContent = "Nie udało się pobrać podglądu. Sprawdź połączenie i spróbuj ponownie."; result.focus(); } })
+        .finally(function () { button.disabled = false; });
+    });
+  });
   var submittingForms = new WeakSet();
   document.addEventListener("submit", function (event) {
     var form = event.target;
@@ -83,7 +119,7 @@
     }
     if (listReturn) {
       var saved = sessionStorage.getItem("domofon-list-url");
-      if (saved && saved.split("?")[0] === listReturn.getAttribute("href")) listReturn.href = saved;
+      if (saved && saved.split("?")[0] === listReturn.getAttribute("href").split("?")[0] && listReturn.getAttribute("href").indexOf("?") === -1) listReturn.href = saved;
     }
   } catch (_) { /* Storage can be disabled. Normal links and forms still work. */ }
   var stream = root.getAttribute("data-events");

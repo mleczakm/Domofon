@@ -247,3 +247,6 @@ input.sr-only { width: 1px; min-height: 0; height: 1px; padding: 0; border: 0; }
 }
 
 [data-delay][hidden] { display: none; }
+
+.btn[hidden] { display: none; }
+[data-preview-result] { white-space: pre-wrap; overflow-wrap: anywhere; }

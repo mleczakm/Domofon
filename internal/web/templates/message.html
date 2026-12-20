@@ -2,6 +2,7 @@
 <section class="card narrow stack">
 <h1>{{.Data.Heading}}</h1>
 <p>{{.Data.Text}}</p>
+{{if .Data.Resend}}<form method="post" action="/weryfikacja/ponow" class="stack">{{template "csrf" .CSRF}}<div class="field"><label for="resend-email">Adres e-mail</label><input id="resend-email" name="email" type="email" autocomplete="email" required></div><button class="btn primary" type="submit">Wyślij nowy link</button></form>{{end}}
 {{if .Data.LinkURL}}<p><a class="btn primary" href="{{.Data.LinkURL}}">{{.Data.LinkText}}</a></p>{{end}}
 </section>
 {{end}}

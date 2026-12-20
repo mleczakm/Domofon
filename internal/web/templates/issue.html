@@ -1,30 +1,33 @@
 {{define "content"}}
 {{$d := .Data}}{{$i := .Data.Issue}}{{$slug := .Tenant.Slug}}
 <div class="stack" style="gap:10px">
-<a data-list-return href="/{{$slug}}/">← Wszystkie sprawy</a>
+<a data-list-return href="{{if $d.Back}}{{$d.Back}}{{else}}/{{$slug}}/{{end}}">← Wróć do listy</a>
 <div class="row"><span class="pill {{$i.Status}}">{{$i.StatusLabel}}</span><span class="pill">{{category $i.Category}}</span>{{if eq $i.Visibility "private"}}<span class="pill">Autor i zarządca</span>{{end}}</div>
 <h1>#{{$i.Number}} {{$i.Title}}</h1>
 </div>
 <div class="issue-page">
 <div class="timeline">
 <div id="timeline" class="stack">{{template "timeline" .}}</div>
+{{if and $d.Closed $d.Draft}}<section class="card stack"><div class="notice" role="alert" tabindex="-1" data-error-summary>{{.Data.Draft.Error}} Skopiuj treść przed opuszczeniem strony.</div><label for="closed-draft">Niewysłana treść</label><textarea id="closed-draft" readonly>{{.Data.Draft.Body}}</textarea></section>{{end}}
 {{if ne $i.Status "closed"}}<section class="card stack" aria-label="Dodaj wpis">
-<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack" data-single-submit>{{template "csrf" .CSRF}}
+<form method="post" action="/{{$slug}}/sprawy/{{$i.Number}}/wpisy" class="stack" data-single-submit data-preview-url="/{{$slug}}/sprawy/{{$i.Number}}/podglad">{{template "csrf" .CSRF}}<input type="hidden" name="submission" value="{{$d.Token}}">
+{{with $d.Draft}}{{if .Error}}<div class="notice" role="alert" tabindex="-1" data-error-summary>{{.Error}}</div>{{end}}{{end}}
 {{if $d.CanWrite}}
 <div class="kinds" role="radiogroup" aria-label="Rodzaj wpisu">
-<label><input type="radio" name="kind" value="to_manager" checked>Wiadomość do zarządcy</label>
-<label><input type="radio" name="kind" value="comment">{{if eq $i.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</label>
+<label><input type="radio" name="kind" value="to_manager"{{if or (not $d.Draft) (eq $d.Draft.Kind "to_manager")}} checked{{end}}>Wiadomość do zarządcy</label>
+<label><input type="radio" name="kind" value="comment"{{if and $d.Draft (eq $d.Draft.Kind "comment")}} checked{{end}}>{{if eq $i.Visibility "private"}}Komentarz w sprawie{{else}}Komentarz dla sąsiadów{{end}}</label>
 </div>
 <p class="hint" data-kind-hint>Wiadomość zostanie przygotowana do wysyłki e-mailem{{if $d.Manager}} na {{$d.Manager}}{{end}}, w tym samym wątku. Komentarz zostaje na stronie.</p>{{if not $d.Manager}}<p class="notice" role="alert">Nie skonfigurowano adresu zarządcy. Skontaktuj się z administratorem wspólnoty przed wysłaniem wiadomości.</p>{{end}}
-<div class="field" data-delay style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{range delays}}<option value="{{.Key}}"{{if eq .Key $d.Delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">{{if eq $i.Visibility "private"}}Prywatną wiadomość możesz wysłać wcześniej albo wycofać.{{else}}Z opóźnieniem sąsiedzi dostaną powiadomienie i zdążą wiadomość poprzeć albo zgłosić sprzeciw.{{end}}</span></div>
+<div class="field" data-delay style="max-width:320px"><label for="delay">Kiedy wysłać do zarządcy</label><select id="delay" name="delay">{{$delay := $d.Delay}}{{with $d.Draft}}{{$delay = .Delay}}{{end}}{{range delays}}<option value="{{.Key}}"{{if eq .Key $delay}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">{{if eq $i.Visibility "private"}}Prywatną wiadomość możesz wysłać wcześniej albo wycofać.{{else}}Z opóźnieniem sąsiedzi dostaną powiadomienie i zdążą wiadomość poprzeć albo zgłosić sprzeciw.{{end}}</span></div>
 {{else}}
 <input type="hidden" name="kind" value="comment">
 <p class="hint">Komentarz zobaczą sąsiedzi obserwujący sprawę. Do zarządcy pisze autor sprawy; dołącz przyciskiem „Mnie też dotyczy”, żeby wzmocnić sprawę.</p>
 {{end}}
 <label class="sr-only" for="body">Treść wpisu</label>
-<textarea id="body" name="body" rows="4" minlength="2" maxlength="10000" required aria-describedby="entry-body-hint"></textarea>
+<textarea id="body" name="body" rows="4" minlength="2" maxlength="10000" required aria-describedby="entry-body-hint{{with $d.Draft}}{{if .Error}} entry-body-error{{end}}{{end}}"{{with $d.Draft}}{{if .Error}} aria-invalid="true"{{end}}{{end}}>{{with $d.Draft}}{{.Body}}{{end}}</textarea>{{with $d.Draft}}{{if .Error}}<span class="error" id="entry-body-error">{{.Error}}</span>{{end}}{{end}}
 <span class="hint" id="entry-body-hint">Wpis może mieć od 2 do 10 000 znaków.</span>
-<div class="row"><button class="btn primary" data-entry-submit type="submit" style="margin-left:auto">Wyślij</button></div>
+<div data-preview-result class="notice" role="status" tabindex="-1" hidden></div>
+<div class="row">{{if $d.CanWrite}}<button class="btn" type="button" data-preview-button hidden>Podgląd wiadomości</button>{{end}}<button class="btn primary" data-entry-submit type="submit" style="margin-left:auto">Wyślij</button></div>
 </form>
 </section>{{end}}
 </div>

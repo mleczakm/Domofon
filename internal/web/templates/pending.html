@@ -1,16 +1,16 @@
 {{define "content"}}
 <section class="card narrow stack">
-{{if eq .Member.Status "pending"}}
-<h1>Prawie gotowe, {{.User.FirstName}}</h1>
-<p>Twoje zgłoszenie czeka na akceptację administratora wspólnoty {{.Tenant.Name}}. Napiszemy na {{.User.Email}}, gdy tylko zdecyduje.</p>
-<div class="card" style="background:var(--surface-2)"><b>Zgłoszone dane</b><br>{{.User.FullName}} · lokal {{.Member.Unit}} · {{roleLabel .Member.Role}}</div>
-{{else if eq .Member.Status "rejected"}}
-<h1>Zgłoszenie odrzucone</h1>
-<p>Administrator wspólnoty {{.Tenant.Name}} nie zaakceptował zgłoszenia.{{if .Member.RejectReason}} Powód: {{.Member.RejectReason}}{{end}}</p>
-<p>Jeśli to pomyłka, skontaktuj się z administratorem wspólnoty.</p>
-{{else}}
-<h1>Konto zablokowane</h1>
-<p>Dostęp do Domofonu wspólnoty {{.Tenant.Name}} jest zablokowany. Skontaktuj się z administratorem wspólnoty.</p>
-{{end}}
+{{if eq .Data.Stage "verify_email"}}<h1>Potwierdź adres e-mail</h1><p>Sprawdź wiadomość wysłaną na {{.User.Email}} i otwórz link potwierdzający.</p>
+{{else if eq .Data.Stage "await_admin"}}<h1>Prawie gotowe, {{.User.FirstName}}</h1><p>Twoje zgłoszenie czeka na akceptację administratora wspólnoty {{.Tenant.Name}}. Napiszemy na {{.User.Email}}, gdy tylko zdecyduje.</p>
+{{else if eq .Data.Stage "rejected"}}<h1>Zgłoszenie odrzucone</h1><p>Administrator wspólnoty {{.Tenant.Name}} nie zaakceptował zgłoszenia.{{if .Data.RejectReason}} Powód: {{.Data.RejectReason}}{{end}}</p>
+{{else}}<h1>Konto zablokowane</h1><p>Dostęp do Domofonu wspólnoty {{.Tenant.Name}} jest zablokowany. Możesz napisać do administratora poniżej.</p>{{end}}
+<ol class="activation-steps" aria-label="Etapy aktywacji">{{range .Data.Stages}}<li{{if eq .State "current"}} aria-current="step"{{end}}>{{.Label}} — {{if eq .State "done"}}gotowe{{else if eq .State "current"}}obecny etap{{else}}przed Tobą{{end}}</li>{{end}}</ol>
+{{if eq .Data.Stage "verify_email"}}{{if .Data.CanResend}}<form method="post" action="/{{.Tenant.Slug}}/weryfikacja/ponow">{{template "csrf" .CSRF}}<button class="btn" type="submit">Wyślij nowy link</button></form>{{else}}<p class="muted">Limit ponownych wysyłek. Spróbuj ponownie później.</p>{{end}}{{end}}
+<div class="card" style="background:var(--surface-2)"><b>Zgłoszone dane</b><br>{{.User.FullName}} · lokal {{.Data.Unit}} · {{roleLabel .Data.Role}}</div>
+{{if .Data.CanCorrect}}<details{{if .Data.Errors}} open{{end}}><summary class="btn">Popraw numer lokalu lub rolę</summary><form method="post" action="/{{.Tenant.Slug}}/oczekiwanie/popraw" class="stack">{{template "csrf" .CSRF}}
+<p class="hint">Po zmianie administrator otrzyma zgłoszenie do ponownego sprawdzenia.</p>
+<div class="field"><label for="pending-unit">Numer lokalu</label><input id="pending-unit" name="unit" maxlength="20" required value="{{.Data.Unit}}"{{with .Data.Errors.unit}} aria-invalid="true" aria-describedby="pending-unit-error"{{end}}>{{with .Data.Errors.unit}}<span class="error" id="pending-unit-error">{{.}}</span>{{end}}</div>
+<div class="field"><label for="pending-role">Rola</label><select id="pending-role" name="role"><option value="owner"{{if eq .Data.Role "owner"}} selected{{end}}>Właściciel</option><option value="resident"{{if eq .Data.Role "resident"}} selected{{end}}>Mieszkaniec</option><option value="both"{{if eq .Data.Role "both"}} selected{{end}}>Oba</option></select>{{with .Data.Errors.role}}<span class="error">{{.}}</span>{{end}}</div><button class="btn primary" type="submit">Zapisz poprawione dane</button></form></details>{{end}}
+{{if .Data.AdminContact}}<details><summary class="btn">Napisz do administratora</summary><form method="post" action="/{{.Tenant.Slug}}/oczekiwanie/kontakt" class="stack">{{template "csrf" .CSRF}}<label for="pending-message">Wiadomość</label><textarea id="pending-message" name="message" minlength="3" maxlength="1000" required></textarea><button class="btn" type="submit">Wyślij wiadomość</button></form></details>{{end}}
 </section>
 {{end}}
