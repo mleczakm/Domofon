@@ -77,3 +77,11 @@ Zestaw UI zwraca kod 0, ale ma **cztery wykonywane, niezaliczone TODO**: B14 `ca
 Scalone: `codex/domofon-ready-e5-fix2` i `-fix3` (poprawki B02/B14/B18/B19/B20/B21/B23). Wszystkie wcześniejsze TODO w `tests/ui/ui.test.cjs` zostały usunięte — testy przechodzą jako zwykłe (12 zaliczonych, 0 błędów, 0 TODO).
 Dodane w interfejsie: powiadomienia o ogłoszeniach prowadzą do `/ogloszenia` (`Notification.Path`); zmiana najemcy lokalu w panelu (podgląd, token, potwierdzenie, obsługa `preview_changed`); samoobsługowe usunięcie konta w `/konto` (hasło, podgląd skutków, zaznaczenie zrozumienia; bez JS sekcja ukryta); przycisk „Wypróbuj demo” tylko przy `DEMO_ENABLED=1`.
 Niezrobione / poza zakresem: U25 pozostaje prototypem (`tests/ui/prototyp-integracji.html`) — `internal/extsys` nie jest podłączony do tras HTTP, bo żaden dostawca nie jest wybrany. Kreator startu (U19) korzysta z listy gotowości i testu poczty; osobnego wieloetapowego kreatora nie zbudowano.
+
+## Weryfikacja po przejęciu i poprawa widoku konta
+
+Claude zachował wcześniejsze zmiany w `97685fe`, scalił backendowe poprawki `5b90dc7`, `0dc0d2d` i `950c10c`, a następnie podłączył zmiany interfejsu w `56a8d76`. Gałęzie gotowości i worktree backendu zostały usunięte; ich scalone commity są w historii `codex/domofon-ui`. Nie wykonywano ponownego scalania ani wdrożenia. Przed dalszą integracją ponownie sprawdzić nowe oznaczone punkty.
+
+`8317544` przenosi eksport danych i usuwanie konta z głównego widoku do ustawień konta, a każdą z operacji do osobnej zwijanej sekcji. Dla superadministratora interfejs nie pokazuje niedostępnej operacji usunięcia. Lista wspólnot pozostaje na pierwszym ekranie; ustawienia i eksport są dostępne także bez JavaScriptu. Zmiana hasła w formularzu unieważnia podgląd usunięcia, a niepewny wynik żądania nie zachęca do bezwarunkowego ponowienia. Widok sprawdzono w Chromium na 1280 i 390 px w ciemnym motywie, także dla superadministratora i bez JS.
+
+Weryfikacja B14 po poprawce Claude’a ujawniła dodatkowy przypadek błędnej kolejności dat potwierdzeń — opis i wykonywany TODO są w `e3.md`. Do czasu poprawki nie prezentujemy liczby dni ze starego pola listy. Zestaw UI zwraca kod 0, ale ten jeden TODO ma nieudaną asercję; nie jest to pełne zaliczenie B14.
