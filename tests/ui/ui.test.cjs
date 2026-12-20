@@ -391,6 +391,14 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await blocking.getByText(/unieważnione · użycia/).waitFor();
     const revokedInvite=await invitePage.goto(inviteUrl); assert.equal(revokedInvite.status(),410);
     await invitePage.close();
+    await blocking.locator('#import-list').fill('987\n987');
+    await blocking.getByRole('button',{name:'Pokaż zmiany'}).click();
+    await blocking.getByText(/Wiersz 2:/).waitFor();
+    await blocking.getByRole('button',{name:'Zatwierdź import'}).click();
+    assert.ok(await blocking.getByText('Zaznacz wymagane decyzje albo popraw listę.').isVisible());
+    await blocking.getByLabel('Świadomie pomijam błędne wiersze.').check();
+    await blocking.getByRole('button',{name:'Zatwierdź import'}).click();
+    await blocking.getByText(/Lista lokali została zapisana/).waitFor();
     await blocking.getByRole('button',{name:'Sprawdź gotowość'}).click();
     await blocking.getByText('Przed uruchomieniem pozostały wymagane kroki.').waitFor();
     assert.ok(await blocking.getByText(/Do zrobienia: Test korespondencji/).isVisible());
