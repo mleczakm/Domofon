@@ -19,6 +19,24 @@
   ansible.builtin.set_fact:
     cytrus_has_domain: "{{ domofon_domain in (cytrus_domains.json | map(attribute='name') | list) }}"
 
+- name: Find the Cytrus entry of the domain
+  ansible.builtin.set_fact:
+    cytrus_entry: "{{ cytrus_domains.json | selectattr('name', 'equalto', domofon_domain) | first | default({}) }}"
+
+- name: Show the Cytrus entry
+  ansible.builtin.debug:
+    var: cytrus_entry
+  when: cytrus_has_domain | bool
+
+- name: Require the Cytrus entry to use the application port
+  ansible.builtin.assert:
+    that:
+      - (cytrus_entry.port | string) == (domofon_port | string)
+    fail_msg: >-
+      Cytrus routes {{ domofon_domain }} to port {{ cytrus_entry.port }}, the application listens on {{ domofon_port }}.
+      Change the port in the mikr.us panel (Cytrus) and run the deploy again.
+  when: cytrus_has_domain | bool and 'port' in cytrus_entry
+
 - name: Point the domain at Cytrus (proxied once Cytrus knows it)
   community.general.cloudflare_dns:
     api_token: "{{ cloudflare_api_token }}"
