@@ -64,7 +64,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await initial.goto(url+'/konto?lista=1');
     assert.ok(await initial.getByRole('heading',{name:'Twoje wspólnoty'}).isVisible());
     assert.equal(await initial.getByRole('link',{name:'Pobierz moje dane (JSON)'}).count(),0);
-    assert.ok(await initial.getByLabel('Aktualne hasło').isHidden());
+    assert.equal(await initial.getByLabel('Aktualne hasło').count(),0);
     await initial.getByRole('link',{name:'Ustawienia konta'}).click();
     assert.ok(await initial.getByRole('heading',{name:'Ustawienia konta'}).isVisible());
     assert.equal(await initial.getByRole('heading',{name:'Twoje wspólnoty'}).count(),0);
@@ -76,7 +76,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     }
     await initial.getByText('Twoje dane',{exact:true}).click();
     assert.ok(await initial.getByRole('link',{name:'Pobierz moje dane (JSON)'}).isVisible());
-    assert.ok(await initial.getByLabel('Aktualne hasło').isHidden());
+    assert.equal(await initial.getByLabel('Aktualne hasło').count(),0);
     const exported=await initial.request.get(url+'/konto/dane');
     assert.equal(exported.status(),200);
     const exportedData=await exported.json();
@@ -774,36 +774,18 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
       const page=await browser.newPage();
       try { await page.goto(url+'/'); assert.equal(await page.getByRole('button',{name:'Wypróbuj demo'}).count(),0); } finally { await page.close(); }
     });
-    await t.test('U23: samoobsługowe usunięcie konta wymaga hasła, podglądu skutków i potwierdzenia', async () => {
+    await t.test('U23: ustawienia wskazują kontakt zamiast niebezpiecznej anonimizacji', async () => {
       const page=await browser.newPage();
       try {
         await login(page,'tomasz@example.com');
         await page.goto(url+'/konto?lista=1');
-        assert.ok(await page.getByLabel('Aktualne hasło').isHidden());
+        assert.equal(await page.getByLabel('Aktualne hasło').count(),0);
         await page.getByRole('link',{name:'Ustawienia konta'}).click();
         const box=page.locator('[data-delete-account]');
-        await box.waitFor();
         await box.locator('summary').click();
-        await box.getByLabel('Aktualne hasło').fill('zle-haslo');
-        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
-        await box.getByText('Podaj swoje aktualne hasło.').waitFor();
-        await box.getByLabel('Aktualne hasło').fill('domofon-dev-haslo');
-        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
-        await box.getByText('nie da się go odzyskać',{exact:false}).waitFor();
-        const go=box.getByRole('button',{name:'Usuń moje konto'});
-        assert.equal(await go.isDisabled(),true);
-        await box.getByLabel('Rozumiem',{exact:false}).check();
-        await box.getByLabel('Aktualne hasło').fill('inne-haslo');
-        assert.ok(await box.locator('[data-delete-confirm]').isHidden());
-        await box.getByLabel('Aktualne hasło').fill('domofon-dev-haslo');
-        await box.getByRole('button',{name:'Sprawdź skutki'}).click();
-        await box.getByText('nie da się go odzyskać',{exact:false}).waitFor();
-        assert.equal(await go.isDisabled(),true);
-        await box.getByLabel('Rozumiem',{exact:false}).check();
-        await go.click();
-        await page.waitForURL(url+'/');
-        await login(page,'tomasz@example.com');
-        assert.match(page.url(),/logowanie/,'zanonimizowane konto nie może się zalogować');
+        await box.getByText('Samoobsługowe usunięcie jest tymczasowo niedostępne.',{exact:false}).waitFor();
+        assert.equal(await box.getByLabel('Aktualne hasło').count(),0);
+        assert.equal(await box.getByRole('link',{name:'Kontakt w sprawie danych'}).getAttribute('href'),'/#kontakt');
       } finally { await page.close(); }
     });
     await t.test('Konto: ustawienia danych nie zasłaniają wspólnot, także u superadministratora', async () => {
@@ -813,13 +795,14 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         await page.goto(url+'/konto?lista=1');
         assert.ok(await page.getByRole('heading',{name:'Wszystkie wspólnoty'}).isVisible());
         assert.equal(await page.getByRole('link',{name:'Pobierz moje dane (JSON)'}).count(),0);
-        assert.equal(await page.locator('[data-delete-account]').count(),0);
+        assert.ok(await page.locator('[data-delete-account]').isHidden());
         await noOverflow(page);
         if(process.env.DOMOFON_UI_SCREENSHOTS){fs.mkdirSync(process.env.DOMOFON_UI_SCREENSHOTS,{recursive:true}); await page.screenshot({path:path.join(process.env.DOMOFON_UI_SCREENSHOTS,'konto-desktop.png'),fullPage:true});}
         await page.getByRole('link',{name:'Ustawienia konta'}).click();
         assert.ok(await page.getByRole('heading',{name:'Ustawienia konta'}).isVisible());
         assert.equal(await page.getByRole('heading',{name:'Wszystkie wspólnoty'}).count(),0);
-        assert.equal(await page.locator('[data-delete-account]').count(),0);
+        assert.ok(await page.locator('[data-delete-account]').isVisible());
+        assert.equal(await page.locator('[data-delete-account] input').count(),0);
         await page.setViewportSize({width:390,height:844}); await noOverflow(page);
         if(process.env.DOMOFON_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.DOMOFON_UI_SCREENSHOTS,'ustawienia-mobile.png'),fullPage:true});
         await page.getByRole('link',{name:'Wróć do konta'}).click();
@@ -832,6 +815,19 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         await nojs.getByText('Twoje dane',{exact:true}).click();
         assert.ok(await nojs.getByRole('link',{name:'Pobierz moje dane (JSON)'}).isVisible());
       } finally { await nojs.close(); }
+    });
+    await t.test('U23: anonimizacja nie zmienia wpisu imiennika z polskimi znakami', {todo:'B23: porównanie nazw nie uwzględnia wielkości polskich liter'}, async () => {
+      const page=await browser.newPage({storageState:piotrState});
+      try {
+        const fixture=path.join(__dirname,'privacy-collision-fixture.py');
+        const id=execFileSync('python3',[fixture,env.DATABASE_PATH,'setup_unicode'],{encoding:'utf8'}).trim();
+        await page.goto(url+'/konto?lista=1');
+        const csrf=await page.locator('input[name=_csrf]').first().inputValue();
+        const response=await page.request.post(url+'/konto/usun',{form:{_csrf:csrf,password:'domofon-dev-haslo',confirm:'1'},headers:{Accept:'application/json'}});
+        assert.equal(response.status(),200, 'anonimizacja konta testowego powinna się zakończyć');
+        const body=execFileSync('python3',[fixture,env.DATABASE_PATH,'read',id],{encoding:'utf8'}).trim();
+        assert.equal(body,'Niezależna wzmianka o osobie Łukasz Żak.', 'wpis imiennika nie powinien zostać zmieniony');
+      } finally { await page.close(); }
     });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }
 });
