@@ -48,6 +48,14 @@ func ActionLabel(a string) string {
 		return "Przypisanie e-maila od zarządcy"
 	case ActIgnoreMail:
 		return "Pominięcie e-maila od zarządcy"
+	case ActInvite:
+		return "Utworzenie zaproszenia"
+	case ActInviteRevoke:
+		return "Unieważnienie zaproszenia"
+	case ActUnitsImport:
+		return "Import listy lokali"
+	case ActTenantChange:
+		return "Zmiana najemcy lokalu"
 	}
 	return a
 }

@@ -46,6 +46,7 @@ type Registration struct {
 	TenantID  int64
 	Unit      string
 	Role      string
+	InviteID  int64  // the invitation used to register, 0 for none
 	TokenHash string // of the e-mail verification link
 	TokenTTL  time.Duration
 	Mail      OutMail // the verification mail (To, Subject and Body filled in by the caller)
@@ -74,8 +75,15 @@ func (s *Store) RegisterAccount(ctx context.Context, r Registration) (User, erro
 	if u.ID, err = res.LastInsertId(); err != nil {
 		return User{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO memberships (tenant_id, user_id, unit, role, created_at) VALUES (?, ?, ?, ?, ?)`,
-		r.TenantID, u.ID, strings.TrimSpace(r.Unit), r.Role, s.ts()); err != nil {
+	var invite any
+	if r.InviteID > 0 {
+		if err := s.useInvitation(ctx, tx, r.TenantID, r.InviteID); err != nil {
+			return User{}, err
+		}
+		invite = r.InviteID
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memberships (tenant_id, user_id, unit, role, invitation_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		r.TenantID, u.ID, strings.TrimSpace(r.Unit), r.Role, invite, s.ts()); err != nil {
 		return User{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_tokens (token_hash, user_id, purpose, tenant_id, expires_at) VALUES (?, ?, 'verify', ?, ?)`,

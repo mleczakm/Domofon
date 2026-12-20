@@ -32,3 +32,23 @@ CREATE TABLE push_subscriptions (
     disabled_at TEXT
 );
 CREATE INDEX push_user ON push_subscriptions (user_id);
+
+-- B18: invitations (only a hash of the code is kept) and units with an optional description
+CREATE TABLE invitations (
+    id           INTEGER PRIMARY KEY,
+    tenant_id    INTEGER NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+    code_hash    TEXT    NOT NULL UNIQUE,
+    email        TEXT    NOT NULL DEFAULT '' COLLATE NOCASE,
+    unit         TEXT    NOT NULL DEFAULT '' COLLATE NOCASE,
+    note         TEXT    NOT NULL DEFAULT '',
+    max_uses     INTEGER NOT NULL CHECK (max_uses BETWEEN 1 AND 500),
+    uses         INTEGER NOT NULL DEFAULT 0,
+    created_by   INTEGER REFERENCES users (id) ON DELETE SET NULL,
+    created_at   TEXT    NOT NULL,
+    expires_at   TEXT    NOT NULL,
+    revoked_at   TEXT
+);
+CREATE INDEX invitations_tenant ON invitations (tenant_id, id);
+
+ALTER TABLE memberships ADD COLUMN invitation_id INTEGER REFERENCES invitations (id) ON DELETE SET NULL;
+ALTER TABLE units ADD COLUMN label TEXT NOT NULL DEFAULT '';

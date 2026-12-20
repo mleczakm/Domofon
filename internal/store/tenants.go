@@ -106,15 +106,39 @@ func (s *Store) UpdateTenantSettings(ctx context.Context, t Tenant) error {
 	return err
 }
 
-// SetUnits replaces the list of known flat numbers of a community.
+// SetUnits replaces the list of known flat numbers of a community. Flats that stay keep their description.
 func (s *Store) SetUnits(ctx context.Context, tenantID int64, numbers []string) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM units WHERE tenant_id = ?`, tenantID); err != nil {
+	keep := map[string]bool{}
+	for _, n := range numbers {
+		if n = strings.TrimSpace(n); n != "" {
+			keep[strings.ToLower(n)] = true
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT number FROM units WHERE tenant_id = ?`, tenantID)
+	if err != nil {
 		return err
+	}
+	var drop []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if !keep[strings.ToLower(n)] {
+			drop = append(drop, n)
+		}
+	}
+	_ = rows.Close()
+	for _, n := range drop {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM units WHERE tenant_id = ? AND number = ?`, tenantID, n); err != nil {
+			return err
+		}
 	}
 	for _, n := range numbers {
 		n = strings.TrimSpace(n)

@@ -57,3 +57,12 @@ Sprawdzone na pustej bazie, na kopii `data/audit-b.db` (stan 002 → 004: 4 spra
 ## Następny krok
 
 E4: B16 (zbiorczy mail dobowy) → B17 (Web Push za flagą) → B18 (zaproszenia/import) → B19 (kreator, demo) → B20 (ogłoszenia). Najpierw `docs/backend/e4.md`.
+
+
+## E4 – stan częściowy (B16–B18 gotowe lokalnie, B19–B20 do zrobienia)
+
+- B16 (skrót dzienny) – commit `ea58ac7`; B17 (Web Push) – `4bf190d`; B18 (zaproszenia, import lokali, zmiana najemcy) – ostatni commit w gałęzi.
+- Migracja `005_e4.sql` (addytywna): `memberships.digest/digest_hour/invitation_id`, `digest_items`, `push_subscriptions`, `invitations`, `units.label`.
+- Do zrobienia: B19 (start wspólnoty, test poczty, demo), B20 (ogłoszenia), potem E5 (B21–B25). Gałąź `codex/domofon-ready-e4` jeszcze NIE utworzona.
+- Ops: `WEBPUSH_ENABLED=1`, `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (`domofon vapid-keys`); `static/sw.js` musi dodać UI.
+- Pełny `go test -race ./...` dla E4 nie był jeszcze uruchamiany.
