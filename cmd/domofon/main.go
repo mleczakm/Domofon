@@ -86,6 +86,12 @@ func run(log *slog.Logger, args []string) error {
 		return superadmin(ctx, st, args)
 	case "dev-seed":
 		return devSeed(ctx, cfg, st)
+	case "demo-reset":
+		if err := st.ResetDemo(ctx); err != nil {
+			return err
+		}
+		fmt.Println("demonstration community reset")
+		return nil
 	case "backup":
 		if len(args) != 1 {
 			return errors.New("usage: domofon backup <path>")

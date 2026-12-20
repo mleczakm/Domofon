@@ -179,6 +179,10 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t := tenantFrom(ctx)
 	current := userFrom(ctx)
+	if s.Store.IsDemo(ctx, t.ID) { // the demonstration is entered only through /demo/start
+		http.Error(w, "Rejestracja w demonstracji jest wyłączona. Użyj przycisku „Wypróbuj demo”.", http.StatusForbidden)
+		return
+	}
 	if memberFrom(ctx) != nil {
 		http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
 		return

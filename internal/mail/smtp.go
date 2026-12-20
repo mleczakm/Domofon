@@ -277,6 +277,15 @@ func (s *Sender) report(ctx context.Context, r store.DeliveryResult) {
 }
 
 func (s *Sender) deliverOne(ctx context.Context, m store.OutMail) {
+	if s.Store.SimulateOnly(ctx, m) { // the demonstration community and .invalid addresses never reach a real server
+		r, err := s.Store.MarkSimulated(ctx, m.ID)
+		if err != nil {
+			s.Log.Error("outbox mark simulated", "err", err)
+			return
+		}
+		s.report(ctx, r)
+		return
+	}
 	err := s.deliver(ctx, m)
 	switch {
 	case err == nil && !s.enabled():

@@ -52,3 +52,14 @@ CREATE INDEX invitations_tenant ON invitations (tenant_id, id);
 
 ALTER TABLE memberships ADD COLUMN invitation_id INTEGER REFERENCES invitations (id) ON DELETE SET NULL;
 ALTER TABLE units ADD COLUMN label TEXT NOT NULL DEFAULT '';
+
+-- B19: demonstration community and the mail test of a community
+ALTER TABLE tenants ADD COLUMN demo INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE mail_tests (
+    tenant_id    INTEGER PRIMARY KEY REFERENCES tenants (id) ON DELETE CASCADE,
+    to_addr      TEXT    NOT NULL,
+    message_id   TEXT    NOT NULL UNIQUE,
+    requested_at TEXT    NOT NULL,
+    replied_at   TEXT
+);

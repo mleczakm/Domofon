@@ -87,7 +87,7 @@ func (s *Server) MailSent(t time.Time) { s.lastMail.Store(t.Unix()) }
 // reserved slugs cannot be community names because they are routes or files.
 var reserved = map[string]bool{
 	"static": true, "healthz": true, "hooks": true, "logowanie": true, "weryfikacja": true, "wyloguj": true, "konto": true,
-	"potwierdz": true, "push": true, "demo": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
+	"potwierdz": true, "push": true, "demo": true, "superadmin": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
 	"favicon.ico": true, "robots.txt": true, "polityka-prywatnosci": true, "regulamin": true,
 }
 
@@ -134,6 +134,8 @@ func (s *Server) Handler() http.Handler {
 	r.Post("/haslo/{token}", s.reset)
 	r.Post("/hooks/email", s.emailWebhook)
 	r.Get("/push/klucz", s.pushKey)
+	r.Post("/demo/start", s.startDemo)
+	r.Post("/superadmin/demo/reset", s.resetDemo)
 	r.Get("/sw.js", s.serviceWorker)
 
 	r.Route("/{tenant}", func(r chi.Router) {
@@ -198,6 +200,9 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/admin/poczta", s.mailLog)
 				r.Get("/admin/poczta/{id}/podglad", s.previewMail)
 				r.Post("/admin/ustawienia", s.saveTenantSettings)
+				r.Get("/admin/start", s.adminStart)
+				r.Get("/admin/test-poczty", s.mailTestState)
+				r.Post("/admin/test-poczty", s.startMailTest)
 				r.Get("/admin/zaproszenia", s.listInvites)
 				r.Post("/admin/zaproszenia", s.createInvite)
 				r.Post("/admin/zaproszenia/{id}/uniewaznij", s.revokeInvite)

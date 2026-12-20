@@ -252,7 +252,16 @@ func (rc *Receiver) Handle(ctx context.Context, d Delivery) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("parse: %w", err)
 	}
+	// an answer to the test mail of the community only confirms the mail path: no issue, no entry
+	if ok, err := rc.Store.MarkMailTestReplied(ctx, append(append([]string{}, p.InReplyTo...), p.References...)); err != nil {
+		return Result{}, err
+	} else if ok {
+		return Result{Status: "ignored", Note: "odpowiedź na test poczty wspólnoty"}, nil
+	}
 	res := rc.match(ctx, d, p)
+	if res.Tenant.ID > 0 && rc.Store.IsDemo(ctx, res.Tenant.ID) { // the demonstration community has no real mail
+		res = Result{Status: "ignored", Note: "wspólnota demonstracyjna nie przyjmuje poczty"}
+	}
 	in := store.InMail{
 		MessageID: p.MessageID, EnvelopeTo: d.EnvelopeTo, From: p.From, Subject: p.Subject, Body: p.Body, Raw: d.Raw,
 		TenantID: res.Tenant.ID, IssueID: res.Issue.ID, Status: res.Status, Note: res.Note,

@@ -227,6 +227,10 @@ func (s *Server) contactAdmins(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/"+t.Slug+"/oczekiwanie", http.StatusSeeOther)
 		return
 	}
+	if s.Store.IsDemo(ctx, t.ID) {
+		http.Error(w, "Demonstracja nie wysyła wiadomości.", http.StatusForbidden)
+		return
+	}
 	back := "/" + t.Slug + "/oczekiwanie"
 	text := strings.TrimSpace(r.PostFormValue("message"))
 	if n := len([]rune(text)); n < 3 || n > contactMaxText {
