@@ -55,6 +55,8 @@
       TURNSTILE_SECRET_KEY: "{{ turnstile_secret_key }}"
       SUPERADMIN_EMAIL: "{{ superadmin_email }}"
       SUPERADMIN_NAME: "{{ superadmin_name }}"
+      # the isolated demonstration community: its mail is only simulated, never sent
+      DEMO_ENABLED: "1"
     state: started
   no_log: true
 

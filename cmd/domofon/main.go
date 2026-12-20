@@ -151,7 +151,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.S
 	if !cfg.SMTP.Enabled() {
 		log.Warn("SMTP_HOST not set: e-mails are only written to the log")
 	}
-	sender := &mail.Sender{Store: st, SMTP: cfg.SMTP, DailyLimit: cfg.MailDailyLimit, Log: log, Wake: srv.WakeMail, LastOK: srv.MailSent, OnResult: srv.OnMailResult}
+	sender := &mail.Sender{Store: st, SMTP: cfg.SMTP, DailyLimit: cfg.MailDailyLimit, Log: log, Wake: srv.WakeMail, LastOK: srv.MailSent, OnResult: srv.OnMailResult, Frame: srv.MailFrame}
 	go sender.Run(ctx)
 	go srv.RunDispatcher(ctx)
 	go srv.RunJobs(ctx)

@@ -108,7 +108,7 @@
 {{if and (or .Pending (eq .State "failed")) (not .InFlight)}}
 <div class="row">
 {{if and (ne $.Data.Issue.Status "closed") (eq .State "scheduled")}}<form data-single-submit method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wyslij">{{template "csrf" $csrf}}<button class="btn primary" type="submit">Wyślij teraz</button></form>{{end}}
-<form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wycofaj">{{template "csrf" $csrf}}<button class="btn danger" type="submit">Wycofaj</button></form>
+<details class="confirm-inline"><summary class="btn danger">Wycofaj</summary><div class="notice stack"><p><b>Wycofać tę wiadomość?</b> Nie zostanie wysłana do zarządcy, a w historii sprawy będzie oznaczona jako wycofana. Tego nie da się cofnąć — w razie potrzeby napiszesz nową.</p><form method="post" action="/{{$slug}}/sprawy/{{$n}}/wiadomosci/{{.ID}}/wycofaj" class="row">{{template "csrf" $csrf}}<button class="btn danger" type="submit">Tak, wycofaj wiadomość</button></form></div></details>
 </div>
 {{end}}{{end}}
 {{if eq .State "scheduled"}}

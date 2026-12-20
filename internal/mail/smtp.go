@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"mime/multipart"
@@ -48,6 +49,12 @@ func Compose(from string, m store.OutMail, now time.Time) []byte {
 
 // ComposeWith renders the message with attachments (multipart/mixed) when there are any.
 func ComposeWith(from string, m store.OutMail, files []File, now time.Time) []byte {
+	return ComposeAlt(from, m, "", files, now)
+}
+
+// ComposeAlt renders the message; with htmlBody the text gets an HTML version (multipart/alternative),
+// and attachments go around both (multipart/mixed).
+func ComposeAlt(from string, m store.OutMail, htmlBody string, files []File, now time.Time) []byte {
 	var b bytes.Buffer
 	h := func(k, v string) {
 		if v != "" {
@@ -64,28 +71,50 @@ func ComposeWith(from string, m store.OutMail, files []File, now time.Time) []by
 	h("References", m.References)
 	h("Auto-Submitted", autoSubmitted(m))
 	h("MIME-Version", "1.0")
-	text := func(w *bytes.Buffer) {
-		qp := quotedprintable.NewWriter(w)
-		_, _ = qp.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")))
-		_ = qp.Close()
+	qp := func(w io.Writer, s string) {
+		q := quotedprintable.NewWriter(w)
+		_, _ = q.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")))
+		_ = q.Close()
+	}
+	textHeader := textproto.MIMEHeader{"Content-Type": {"text/plain; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"}}
+	htmlHeader := textproto.MIMEHeader{"Content-Type": {"text/html; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"}}
+	// alternative writes the text and HTML versions as one multipart/alternative body into w
+	alternative := func(w io.Writer) string {
+		aw := multipart.NewWriter(w)
+		part, _ := aw.CreatePart(textHeader)
+		qp(part, m.Body)
+		part, _ = aw.CreatePart(htmlHeader)
+		qp(part, htmlBody)
+		_ = aw.Close()
+		return aw.Boundary()
 	}
 	if len(files) == 0 {
-		h("Content-Type", "text/plain; charset=utf-8")
-		h("Content-Transfer-Encoding", "quoted-printable")
+		if htmlBody == "" {
+			h("Content-Type", "text/plain; charset=utf-8")
+			h("Content-Transfer-Encoding", "quoted-printable")
+			b.WriteString("\r\n")
+			qp(&b, m.Body)
+			return b.Bytes()
+		}
+		var alt bytes.Buffer
+		boundary := alternative(&alt)
+		h("Content-Type", "multipart/alternative; boundary="+boundary)
 		b.WriteString("\r\n")
-		text(&b)
+		b.Write(alt.Bytes())
 		return b.Bytes()
 	}
 	mw := multipart.NewWriter(&b)
 	h("Content-Type", "multipart/mixed; boundary="+mw.Boundary())
 	b.WriteString("\r\n")
-	part, _ := mw.CreatePart(textproto.MIMEHeader{
-		"Content-Type":              {"text/plain; charset=utf-8"},
-		"Content-Transfer-Encoding": {"quoted-printable"},
-	})
-	var tb bytes.Buffer
-	text(&tb)
-	_, _ = part.Write(tb.Bytes())
+	if htmlBody == "" {
+		part, _ := mw.CreatePart(textHeader)
+		qp(part, m.Body)
+	} else {
+		var alt bytes.Buffer
+		boundary := alternative(&alt)
+		part, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {"multipart/alternative; boundary=" + boundary}})
+		_, _ = part.Write(alt.Bytes())
+	}
 	for _, f := range files {
 		name := mime.QEncoding.Encode("utf-8", f.Name)
 		part, _ := mw.CreatePart(textproto.MIMEHeader{
@@ -213,6 +242,9 @@ type Sender struct {
 	LastOK     func(time.Time)
 	// OnResult is called after a delivery changed the state of a message to the manager.
 	OnResult func(ctx context.Context, r store.DeliveryResult)
+	// Frame tells which community a message is from, for the common header and footer; nil sends the
+	// text as it is (tests of the bare format).
+	Frame func(ctx context.Context, m store.OutMail) Frame
 	// MaxAttempts and Backoff default to 8 and 1, 2, 4 … minutes.
 	MaxAttempts int
 	Backoff     func(attempts int) time.Duration
@@ -346,7 +378,11 @@ func (s *Sender) deliver(ctx context.Context, m store.OutMail) error {
 	if err != nil {
 		return err
 	}
-	msg := ComposeWith(s.SMTP.From, m, files, time.Now())
+	htmlBody := ""
+	if s.Frame != nil && !IsFramed(m.Body) {
+		m.Body, htmlBody = Layout(s.Frame(ctx, m), m.Body)
+	}
+	msg := ComposeAlt(s.SMTP.From, m, htmlBody, files, time.Now())
 	if s.Transport != nil {
 		return s.Transport.Send(ctx, m.To, msg)
 	}

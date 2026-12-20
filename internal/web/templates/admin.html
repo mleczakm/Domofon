@@ -26,7 +26,7 @@
 <label class="sr-only" for="reason-{{.ID}}">Powód odrzucenia</label><input id="reason-{{.ID}}" name="reason" placeholder="Powód odrzucenia (opcjonalnie)">
 </form></td></tr>{{end}}
 </tbody></table></div>
-{{else}}<p class="card muted">Nikt nie czeka na akceptację. Konta z niepotwierdzonym e-mailem się tu nie pokazują.</p>{{end}}
+{{else}}<div class="card empty empty-state"><h2>Nikt nie czeka na akceptację</h2><p>Nowe zgłoszenia mieszkańców pojawią się tutaj (dopiero gdy potwierdzą adres e-mail). Żeby zaprosić sąsiadów, przygotuj link albo plakat z kodem QR.</p><div class="row"><a class="btn" href="#setup-invites">Zaproś mieszkańców</a></div></div>{{end}}
 </section>
 
 <section class="stack">

@@ -7,8 +7,11 @@ import (
 	"image/color"
 	"image/jpeg"
 	"io"
+	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
 	"net/http"
+	gomail "net/mail"
 	"net/url"
 	"strings"
 	"testing"
@@ -143,5 +146,80 @@ func TestPublicPagesAreReadyForSearchEngines(t *testing.T) {
 	resp, _ := b.raw("/static/app.css?v=" + assetVersion)
 	if !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
 		t.Errorf("fingerprinted asset: %s", resp.Header.Get("Cache-Control"))
+	}
+}
+
+func TestSignInPageSaysWhereYouAreAndKeepsTheEmail(t *testing.T) {
+	e := newEnv(t)
+	e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	b := e.browser()
+	_, page := b.get("/logowanie?dalej=/dom/")
+	if !strings.Contains(page, "Logujesz się do Domofonu wspólnoty") || !strings.Contains(page, `href="/dom/rejestracja"`) {
+		t.Fatal("no community context")
+	}
+	if strings.Contains(page, `>Zaloguj się</a>`) || !strings.Contains(page, "Nie możesz się zalogować?") || !strings.Contains(page, `data-busy-text="Logowanie…"`) {
+		t.Fatal("a task page keeps the header link, or lacks help")
+	}
+	if _, page := b.get("/logowanie"); !strings.Contains(page, "Jedno konto działa we wszystkich wspólnotach") {
+		t.Fatal("general sign-in not explained")
+	}
+	code, page := b.post("/logowanie", url.Values{"email": {"nikt@example.com"}, "password": {"zle-haslo-123"}, "dalej": {"/dom/"}})
+	if code != http.StatusUnauthorized || !strings.Contains(page, "Nieprawidłowy e-mail lub hasło.") || !strings.Contains(page, `value="nikt@example.com"`) || !strings.Contains(page, "data-focus-on-load") {
+		t.Fatalf("error: %d", code)
+	}
+}
+
+func TestEveryMailHasTheFrameAndRepliesQuotingItStayClean(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzadca@administrator24.pl", "administrator24.pl", "admin@dom.example.com")
+	tw.newIssue(tw.jan, "Brama garażowa", "all", "now")
+	e.flush()
+	var raw string
+	for _, m := range e.transport.msgs {
+		if strings.Contains(string(m), "administrator24") {
+			raw = string(m)
+		}
+	}
+	msg, err := gomail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mt, _, _ := mime.ParseMediaType(msg.Header.Get("Content-Type")); mt != "multipart/alternative" {
+		t.Fatalf("manager mail: %s", mt)
+	}
+	decoded, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(raw)))
+	for _, want := range []string{"Domofon · Dom", "Treść zgłoszenia: Brama garażowa", "Aplikacja autorstwa Michała Mleczki.pl: https://mleczakm.github.io", `href="https://mleczakm.github.io"`} {
+		if !bytes.Contains(decoded, []byte(want)) {
+			t.Errorf("manager mail lacks %q", want)
+		}
+	}
+	// the manager answers; his client quotes our whole framed message below
+	quoted := ""
+	for _, l := range strings.Split(string(decoded), "\n") {
+		quoted += "> " + strings.TrimRight(l, "\r") + "\r\n"
+	}
+	reply := "From: Zarządca <zarzadca@administrator24.pl>\r\nSubject: Re: [Dom #1] Brama garażowa\r\nMessage-ID: <r1@administrator24.pl>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
+		"Serwis bramy w środę.\r\n\r\nW dniu pon., 21 gru 2026 o 10:00 Jan <sprawy@domofon.mleczki.pl>\r\nnapisał(a):\r\n" + quoted
+	if code, out := e.webhook("sprawy@domofon.mleczki.pl", reply); code != http.StatusOK || !strings.Contains(out, "matched") {
+		t.Fatalf("reply: %d %s", code, out)
+	}
+	var body string
+	_ = e.st.DB.QueryRow(`SELECT body FROM entries WHERE kind = 'manager_reply'`).Scan(&body)
+	if strings.TrimSpace(body) != "Serwis bramy w środę." {
+		t.Fatalf("reply kept the quote: %q", body)
+	}
+	// residents' notices have the same frame
+	e.flush()
+	framed := 0
+	for _, m := range e.transport.msgs {
+		if strings.Contains(string(m), "jan@dom.example.com") || strings.Contains(string(m), "To: jan") {
+			d, _ := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(m)))
+			if bytes.Contains(d, []byte("Domofon · Dom")) && bytes.Contains(d, []byte("Michała Mleczki.pl")) {
+				framed++
+			}
+		}
+	}
+	if framed == 0 {
+		t.Fatal("no framed mail to the resident")
 	}
 }

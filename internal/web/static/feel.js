@@ -53,7 +53,8 @@
   document.addEventListener("DOMContentLoaded", function () { document.body.appendChild(bar); });
   var timer = 0;
   function loading() { clearTimeout(timer); timer = setTimeout(function () { bar.classList.add("on"); }, 120); }
-  function done() { clearTimeout(timer); bar.classList.remove("on"); document.querySelectorAll(".is-busy").forEach(function (b) { b.classList.remove("is-busy"); }); }
+  function done() { clearTimeout(timer); bar.classList.remove("on"); document.querySelectorAll(".is-busy").forEach(function (b) { b.classList.remove("is-busy"); });
+    document.querySelectorAll(".is-sending").forEach(function (b) { b.classList.remove("is-sending"); if (b.dataset.idleText) b.textContent = b.dataset.idleText; }); }
   document.addEventListener("click", function (e) {
     var a = e.target.closest && e.target.closest("a[href]");
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target || a.hasAttribute("download")) return;
@@ -66,7 +67,14 @@
     setTimeout(function () { // scripts that send the form themselves cancel the event first
       if (e.defaultPrevented || form.target) return;
       loading();
-      if (button && button.classList && button.classList.contains("btn") && form.method.toLowerCase() === "post") button.classList.add("is-busy");
+      if (!button || !button.classList || !button.classList.contains("btn") || form.method.toLowerCase() !== "post") return;
+      if (button.dataset.busyText) { // say what is happening, and do not let it be sent twice
+        button.dataset.idleText = button.textContent;
+        button.textContent = button.dataset.busyText;
+        button.classList.add("is-sending");
+      } else {
+        button.classList.add("is-busy");
+      }
     }, 0);
   });
   window.addEventListener("pageshow", done);
