@@ -7,3 +7,5 @@ Wymagane: Go, Node.js, Python 3 (standardowy moduł sqlite3) i Chromium. `npm ci
 Testy przechwytują żądania formularza kontaktowego, generują i odczytują lokalny kod QR zaproszenia, sprawdzają wydruk oraz pracę na telefonie. Scenariusze ogłoszeń używają wyłącznie powiadomień w aplikacji; test poczty działa w trybie symulacji. Wykonywane TODO U14 i U02 dokumentują błędy progów ponagleń oraz prywatności kolejki i podglądu skutków, opisane w `docs/ux/e3.md` i `docs/ux/e1.md`. Kod wyjścia test runnera dla TODO jest zerowy, mimo niezaliczonych asercji.
 
 Test B14 z `waiting-order-fixture.py` sprawdza kolejność faktycznych potwierdzeń SMTP; skrypt odmawia pracy poza tymczasową bazą testu. Scenariusz pozostaje wykonywanym TODO do poprawki backendu, mimo że proces testowy kończy się kodem 0.
+
+Dodatkowy test B23 odtwarza kolizję nazw różniących się wielkością polskich liter; pozostaje wykonywanym TODO do poprawki backendu. Test używa wyłącznie tymczasowej bazy i syntetycznych kont.
