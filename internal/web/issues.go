@@ -180,17 +180,13 @@ type issueForm struct {
 	Errors                            map[string]string
 }
 
-func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
-	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelay})
-	v.Nav = "issues"
-	s.render(w, r, http.StatusOK, "issue_new.html", v)
+func readIssueForm(r *http.Request, defaultDelay string) issueForm {
+	return issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
+		Delay: formDelay(r, defaultDelay), Errors: map[string]string{}}
 }
 
-func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	t, u := tenantFrom(ctx), userFrom(ctx)
-	f := issueForm{Title: trimForm(r, "title"), Category: r.PostFormValue("category"), Visibility: r.PostFormValue("visibility"), Body: trimForm(r, "body"),
-		Delay: formDelay(r, t.SendDelay), Errors: map[string]string{}}
+// validate fills Errors; the same rules apply to saving and to the preview.
+func (f *issueForm) validate(isMember bool) {
 	if n := len([]rune(f.Title)); n < 5 || n > 140 {
 		f.Errors["title"] = "Tytuł powinien mieć od 5 do 140 znaków."
 	}
@@ -203,10 +199,22 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	if n := len([]rune(f.Body)); n < 10 || n > 10000 {
 		f.Errors["body"] = "Opisz sprawę (od 10 do 10 000 znaków)."
 	}
-	m := memberFrom(ctx)
-	if m == nil {
+	if !isMember {
 		f.Errors["title"] = "Zakładać sprawy mogą tylko mieszkańcy tej wspólnoty."
 	}
+}
+
+func (s *Server) newIssueForm(w http.ResponseWriter, r *http.Request) {
+	v := s.view(w, r, "Nowa sprawa", issueForm{Category: "usterka", Visibility: "all", Delay: tenantFrom(r.Context()).SendDelay})
+	v.Nav = "issues"
+	s.render(w, r, http.StatusOK, "issue_new.html", v)
+}
+
+func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	f := readIssueForm(r, t.SendDelay)
+	f.validate(memberFrom(ctx) != nil)
 	if len(f.Errors) > 0 {
 		v := s.view(w, r, "Nowa sprawa", f)
 		v.Nav = "issues"
@@ -262,7 +270,8 @@ type issueData struct {
 	Manager   string
 	Followers int
 
-	Back string // the list the user came from ("dalej"), only inside this community, else ""
+	Back  string      // the list the user came from ("dalej"), only inside this community, else ""
+	Draft *entryDraft // typed text returned after a rejected POST; nil otherwise
 
 	Closed        bool // no new messages; reopen first
 	PendingCount  int  // messages to the manager that wait to go out (scheduled, queued, retrying)
@@ -270,21 +279,22 @@ type issueData struct {
 	FailedCount   int  // messages that could not be sent
 }
 
-func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
+// entryDraft is what the user typed into the form under the timeline, returned after a rejected POST.
+type entryDraft struct {
+	Body  string
+	Kind  string // comment or to_manager
+	Delay string
+	Error string
+}
+
+// issueView prepares the data of the issue page.
+func (s *Server) issueView(w http.ResponseWriter, r *http.Request, issue store.Issue) (View, bool) {
 	ctx := r.Context()
 	t, u := tenantFrom(ctx), userFrom(ctx)
-	issue, ok := s.loadIssue(w, r)
-	if !ok {
-		return
-	}
 	entries, err := s.Store.Entries(ctx, t.ID, issue.ID, u.ID)
 	if err != nil {
 		s.fail(w, r, err)
-		return
-	}
-	fragment := r.URL.Query().Get("fragment") == "timeline"
-	if !fragment { // a live refresh of the timeline must not mark anything as read in the background
-		_ = s.Store.MarkRead(ctx, t.ID, u.ID, issue.ID)
+		return View{}, false
 	}
 	followers, _ := s.Store.Followers(ctx, t.ID, issue.ID)
 	manager := ""
@@ -312,6 +322,24 @@ func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
 	v := s.view(w, r, fmt.Sprintf("#%d %s", issue.Number, issue.Title), d)
 	v.Nav = "issues"
 	v.Issue = issue.Number
+	return v, true
+}
+
+func (s *Server) showIssue(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, u := tenantFrom(ctx), userFrom(ctx)
+	issue, ok := s.loadIssue(w, r)
+	if !ok {
+		return
+	}
+	fragment := r.URL.Query().Get("fragment") == "timeline"
+	if !fragment { // a live refresh of the timeline must not mark anything as read in the background
+		_ = s.Store.MarkRead(ctx, t.ID, u.ID, issue.ID)
+	}
+	v, ok := s.issueView(w, r, issue)
+	if !ok {
+		return
+	}
 	if fragment {
 		s.renderBlock(w, "issue.html", "timeline", v)
 		return
@@ -327,17 +355,7 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := fmt.Sprintf("/%s/sprawy/%d", t.Slug, issue.Number)
-	if issue.Closed() {
-		s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
-		http.Redirect(w, r, back, http.StatusSeeOther)
-		return
-	}
 	body := strings.TrimSpace(r.PostFormValue("body"))
-	if n := len([]rune(body)); n < 2 || n > 10000 {
-		s.setFlash(w, "Wpis jest pusty albo za długi.")
-		http.Redirect(w, r, back, http.StatusSeeOther)
-		return
-	}
 	kind := "comment"
 	if r.PostFormValue("kind") == "to_manager" {
 		if issue.AuthorID != u.ID && !isAdmin(ctx) {
@@ -345,6 +363,29 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kind = "to_manager"
+	}
+	// A rejected entry comes back as the issue page with the typed text, never as a lost form.
+	reject := func(msg string) {
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg, "body": r.PostFormValue("body"), "kind": kind})
+			return
+		}
+		v, ok := s.issueView(w, r, issue)
+		if !ok {
+			return
+		}
+		d := v.Data.(issueData)
+		d.Draft = &entryDraft{Body: r.PostFormValue("body"), Kind: kind, Delay: formDelay(r, t.SendDelay), Error: msg}
+		v.Data = d
+		s.render(w, r, http.StatusUnprocessableEntity, "issue.html", v)
+	}
+	if issue.Closed() {
+		reject("Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
+		return
+	}
+	if n := len([]rune(body)); n < 2 || n > 10000 {
+		reject("Wpis jest pusty albo za długi (do 10 000 znaków).")
+		return
 	}
 	_ = s.Store.FollowIfUnset(ctx, issue.ID, u.ID)
 	if kind == "comment" {
@@ -361,8 +402,7 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 	when := sendAt(choice, s.Store.Now())
 	entry, err := s.Store.ScheduleMessage(ctx, t.ID, issue.ID, u.ID, u.ShortName(), body, when)
 	if errors.Is(err, store.ErrClosed) {
-		s.setFlash(w, "Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
-		http.Redirect(w, r, back, http.StatusSeeOther)
+		reject("Sprawa jest zamknięta. Otwórz ją ponownie, żeby napisać.")
 		return
 	}
 	if err != nil {

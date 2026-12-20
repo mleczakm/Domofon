@@ -838,3 +838,10 @@ func (s *Store) MarkRead(ctx context.Context, tenantID, userID, issueID int64) e
 	_, err := s.DB.ExecContext(ctx, q, args...)
 	return err
 }
+
+// NextIssueNumber is the number the next issue of the community will get (for the preview only).
+func (s *Store) NextIssueNumber(ctx context.Context, tenantID int64) (int64, error) {
+	var n int64
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE tenant_id = ?`, tenantID).Scan(&n)
+	return n, err
+}
