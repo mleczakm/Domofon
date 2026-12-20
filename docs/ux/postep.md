@@ -65,3 +65,9 @@ Dodatkowe blokady backendu: B18 powinno odrzucać potwierdzenie zmiany najemcy p
 W ponownym przeglądzie B02 znaleziono dwie dodatkowe ścieżki wymagające filtracji serwerowej: numer prywatnej sprawy w JSON kolejki oraz liczba prywatnych spraw osoby w odpowiedziach JSON podglądu blokady/odblokowania (HTML pokazuje neutralny opis). Szczegóły są w `e1.md`; maskowanie tytułu nie rozwiązuje pierwszego problemu.
 
 U09/U10: panel wyszukuje mieszkańców z filtrem i stronicowaniem; zablokowane konto można przywrócić po serwerowym potwierdzeniu. Test dwóch sesji sprawdza utratę i odzyskanie dostępu. Formularze wymagające JS są ukrywane bez JS, a strona podaje wyjaśnienie.
+
+### Wynik ostatniej weryfikacji
+
+Na gałęzi `codex/domofon-ui` powstały lokalne commity `9a89299`, `f22d0e2`, `2eb2eb0`, `08ee507` oraz notatki; `d6a8f38` dodaje syntetyczne regresje B02. Nie pojawił się nowy punkt `-fix`. `go test -race -count=1 ./...`, `go vet ./...`, testy Workera i `git diff --check` przeszły. Chromium sprawdziło m.in. drukowany QR i jego odczyt, zaproszenie adresowane bez plakatu, zmianę stanu konta w dwóch sesjach, symulowany test poczty, ogłoszenia i zachowanie dopisywanego tekstu, porównanie okresów i szerokość 320 px.
+
+Zestaw UI zwraca kod 0, ale ma **cztery wykonywane, niezaliczone TODO**: B14 `can_nudge=true` bez potwierdzonego SMTP; B02 numer prywatnej sprawy w kolejce; B02 `mark_sent` dla cudzego prywatnego wpisu zwraca 200; B02 podgląd blokady ujawnia liczbę prywatnych spraw. Regresje działają wyłącznie na tymczasowej bazie; operacja oznaczenia dostarczenia nie wysyła wiadomości. Wymagają oznaczonego punktu poprawki backendu i ponownego uruchomienia jako zwykłych testów.
