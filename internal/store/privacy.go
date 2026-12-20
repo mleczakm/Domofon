@@ -179,6 +179,14 @@ const anonName = "Usunięty użytkownik"
 // copies of the name kept in history, logs, notifications and mails. Issues and entries stay with the label
 // "Usunięty użytkownik". With preview nothing is changed and the plan says what would be.
 func (s *Store) AnonymizeUser(ctx context.Context, userID int64, preview bool) (AnonymizePlan, error) {
+	return s.AnonymizeUserWith(ctx, userID, preview, false)
+}
+
+// AnonymizeUserWith is AnonymizeUser with the choice about mentions of the name in other people's texts.
+// Without mentions only the person's own texts and mails are rewritten, so nothing written by or about
+// somebody else can change; the plan still counts the mentions that could be rewritten ("mentions.<table>").
+// With mentions they are rewritten as whole words, and only when no other account has the same name.
+func (s *Store) AnonymizeUserWith(ctx context.Context, userID int64, preview, mentions bool) (AnonymizePlan, error) {
 	plan := AnonymizePlan{Tables: map[string]int{}}
 	u, err := s.UserByID(ctx, userID)
 	if err != nil {
@@ -242,7 +250,7 @@ func (s *Store) AnonymizeUser(ctx context.Context, userID int64, preview bool) (
 	}
 	// copies of the name in texts: whole words only, in the person's own texts always and in other people's
 	// texts only when nobody else has the same name (otherwise a mention could be about somebody else)
-	if err := s.scrubName(ctx, tx, userID, full, short, preview, plan.Tables); err != nil {
+	if err := s.scrubName(ctx, tx, userID, full, short, preview, mentions, plan.Tables); err != nil {
 		return plan, err
 	}
 	plan.Tables["users"] = 1
@@ -277,10 +285,10 @@ func scrub(re *regexp.Regexp, text string) string {
 }
 
 // scrubName replaces the name of an anonymised person in texts, as whole words only. In the person's own
-// entries both the full and the short form go; in other people's texts, notifications and mail only the full
-// name, and only when nobody else has the same name (otherwise a mention could be about somebody else).
-// The counts go to tables as "texts.<table>".
-func (s *Store) scrubName(ctx context.Context, tx *sql.Tx, userID int64, full, short string, preview bool, tables map[string]int) error {
+// entries and mail both the full and the short form go. In other people's texts, notifications and mail only
+// the full name, only when asked for (mentions) and only when nobody else has the same name. The counts go
+// to tables as "texts.<table>" (own) and "mentions.<table>" (others).
+func (s *Store) scrubName(ctx context.Context, tx *sql.Tx, userID int64, full, short string, preview, mentions bool, tables map[string]int) error {
 	if full == "" || full == anonName {
 		return nil
 	}
@@ -323,17 +331,22 @@ func (s *Store) scrubName(ctx context.Context, tx *sql.Tx, userID int64, full, s
 		where string
 		args  []any
 		res   []*regexp.Regexp
+		other bool // a mention in somebody else's text
 	}
-	jobs := []job{{"entries", []string{"body"}, "author_id = ?", []any{userID}, []*regexp.Regexp{fullRe}}}
+	own := []*regexp.Regexp{fullRe}
 	if shortRe != nil {
-		jobs[0].res = append(jobs[0].res, shortRe)
+		own = append(own, shortRe)
+	}
+	jobs := []job{
+		{"entries", []string{"body"}, "author_id = ?", []any{userID}, own, false},
+		{"outbox", []string{"subject", "body"}, "(entry_id IN (SELECT id FROM entries WHERE author_id = ?) OR kind != 'manager') AND (body LIKE ? OR subject LIKE ?)", []any{userID, "%" + full + "%", "%" + full + "%"}, own, false}, // system mails only quote names
 	}
 	if same == 0 {
 		like := "%" + full + "%"
 		jobs = append(jobs,
-			job{"entries", []string{"body"}, "author_id IS NOT ? AND body LIKE ?", []any{userID, like}, []*regexp.Regexp{fullRe}},
-			job{"notifications", []string{"text"}, "user_id != ? AND text LIKE ?", []any{userID, like}, []*regexp.Regexp{fullRe}},
-			job{"outbox", []string{"subject", "body"}, "(body LIKE ? OR subject LIKE ?)", []any{like, like}, []*regexp.Regexp{fullRe}})
+			job{"entries", []string{"body"}, "author_id IS NOT ? AND body LIKE ?", []any{userID, like}, []*regexp.Regexp{fullRe}, true},
+			job{"notifications", []string{"text"}, "user_id != ? AND text LIKE ?", []any{userID, like}, []*regexp.Regexp{fullRe}, true},
+			job{"outbox", []string{"subject", "body"}, "kind = 'manager' AND (body LIKE ? OR subject LIKE ?) AND COALESCE(entry_id, 0) NOT IN (SELECT id FROM entries WHERE author_id = ?)", []any{like, like, userID}, []*regexp.Regexp{fullRe}, true})
 	}
 	for _, j := range jobs {
 		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT id, %s FROM %s WHERE %s`, strings.Join(j.cols, ", "), j.table, j.where), j.args...)
@@ -374,8 +387,12 @@ func (s *Store) scrubName(ctx context.Context, tx *sql.Tx, userID int64, full, s
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		tables["texts."+j.table] += len(changes)
-		if preview {
+		if j.other {
+			tables["mentions."+j.table] += len(changes)
+		} else {
+			tables["texts."+j.table] += len(changes)
+		}
+		if preview || j.other && !mentions {
 			continue
 		}
 		for _, c := range changes {

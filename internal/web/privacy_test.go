@@ -240,3 +240,49 @@ func TestAnonymizationDoesNotRewriteMentionsOfNamesakes(t *testing.T) {
 	}
 	_ = two
 }
+
+func TestMentionsInOtherPeoplesTextsChangeOnlyWhenAskedFor(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tw := e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	tw.newIssue(tw.marta, "Winda", "all", "now")
+	u, err := e.st.CreateUser(ctx, store.User{Email: "zuzanna@example.com", FirstName: "Zuzanna", LastName: "Wyjątkowa", PasswordHash: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := tw.issue(1)
+	marta := mustUser(t, e, "marta@dom.example.com")
+	if _, err := e.st.DB.Exec(`INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, created_at) VALUES (?, ?, 'comment', ?, 'Marta', 'Pisała o tym Zuzanna Wyjątkowa z klatki B.', 'done', ?)`,
+		tw.tenant.ID, issue.ID, marta.ID, store.Format(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		var b string
+		_ = e.st.DB.QueryRow(`SELECT body FROM entries WHERE author_id = ? AND body LIKE 'Pisała%'`, marta.ID).Scan(&b)
+		return b
+	}
+	prev, err := e.st.AnonymizeUserWith(ctx, u.ID, true, true)
+	if err != nil || prev.Tables["mentions.entries"] != 1 {
+		t.Fatalf("plan counts the mentions: %+v %v", prev.Tables, err)
+	}
+	if _, err := e.st.AnonymizeUserWith(ctx, u.ID, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(), "Zuzanna Wyjątkowa") {
+		t.Fatalf("somebody else's text changed without being asked: %q", read())
+	}
+	// with the option, and a name nobody else has, the mention is rewritten
+	b, _ := e.st.CreateUser(ctx, store.User{Email: "bogumila@example.com", FirstName: "Bogumiła", LastName: "Niepowtarzalna", PasswordHash: "x"})
+	if _, err := e.st.DB.Exec(`INSERT INTO entries (tenant_id, issue_id, kind, author_id, author_label, body, state, created_at) VALUES (?, ?, 'comment', ?, 'Marta', 'Mówiła Bogumiła Niepowtarzalna, nie Bogumiłę Niepowtarzalną.', 'done', ?)`,
+		tw.tenant.ID, issue.ID, marta.ID, store.Format(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.AnonymizeUserWith(ctx, b.ID, false, true); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	_ = e.st.DB.QueryRow(`SELECT body FROM entries WHERE body LIKE 'Mówiła%'`).Scan(&got)
+	if !strings.Contains(got, "Mówiła Usunięty użytkownik,") || !strings.Contains(got, "Bogumiłę Niepowtarzalną") {
+		t.Fatalf("mention: %q", got)
+	}
+}

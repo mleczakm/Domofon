@@ -76,7 +76,7 @@ func (s *Server) anonymizeMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	preview := r.PostFormValue("confirm") != "1"
-	plan, err := s.Store.AnonymizeUser(ctx, m.UserID, preview)
+	plan, err := s.Store.AnonymizeUserWith(ctx, m.UserID, preview, r.PostFormValue("mentions") == "1")
 	switch {
 	case errors.Is(err, store.ErrLastAdminAnonymize):
 		jsonError(w, http.StatusConflict, "last_admin", lastAdminMessage())

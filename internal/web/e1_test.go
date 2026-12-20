@@ -854,6 +854,17 @@ func TestTwoCommunitiesOfOneManagerDoNotSwapMail(t *testing.T) {
 	if _, list := sb.get("/konto/poczta"); !strings.Contains(list, "Serwis w środę") || !strings.Contains(list, "alfa") {
 		t.Fatalf("queue: %s", list)
 	}
+	// without the preview nothing is attached: the browser is sent to the preview page
+	var needs struct{ Error, Preview string }
+	if code := sb.postJSON(fmt.Sprintf("/konto/poczta/%d", in.ID), url.Values{"tenant": {"alfa"}, "issue": {"1"}}, &needs); code != http.StatusConflict || needs.Error != "preview_required" {
+		t.Fatalf("no preview: %d %+v", code, needs)
+	}
+	if _, page := a.jan.get("/alfa/sprawy/1"); strings.Contains(page, "Serwis w środę") {
+		t.Fatal("attached without the preview")
+	}
+	if code, page := sb.getAs(needs.Preview, "text/html"); code != http.StatusOK || !strings.Contains(page, "Powiadomionych osób") {
+		t.Fatalf("preview page: %d", code)
+	}
 	sb.post(fmt.Sprintf("/konto/poczta/%d", in.ID), url.Values{"tenant": {"alfa"}, "issue": {"1"}})
 	if _, page := a.jan.get("/alfa/sprawy/1"); !strings.Contains(page, "Serwis w środę") {
 		t.Fatal("assignment failed")
@@ -876,7 +887,7 @@ func TestTwoAdminsAssigningAtOnceMakeOneEntry(t *testing.T) {
 	}
 	in := e.latestInbound()
 	// the preview says where it would go and who would hear
-	_, preview := tw.admin.get(fmt.Sprintf("/dom/admin/poczta/%d/podglad?issue=2", in.ID))
+	_, preview := tw.admin.getRaw(fmt.Sprintf("/dom/admin/poczta/%d/podglad?issue=2", in.ID))
 	if !strings.Contains(preview, `"title":"Winda"`) || !strings.Contains(preview, `"recipients"`) {
 		t.Fatalf("preview: %s", preview)
 	}
@@ -884,6 +895,9 @@ func TestTwoAdminsAssigningAtOnceMakeOneEntry(t *testing.T) {
 	tw.admin.post(fmt.Sprintf("/dom/admin/poczta/%d", in.ID), url.Values{})
 	if got, _ := e.st.InboundByID(ctx, tw.tenant.ID, in.ID); got.Status != "unmatched" {
 		t.Fatalf("attached without a choice: %+v", got)
+	}
+	for i, b := range []*browser{tw.admin, second} {
+		b.getRaw(fmt.Sprintf("/dom/admin/poczta/%d/podglad?issue=%d", in.ID, i+1))
 	}
 	var wg sync.WaitGroup
 	for i, b := range []*browser{tw.admin, second} {
@@ -911,3 +925,20 @@ func mustHash(t *testing.T, password string) string {
 }
 
 var authHash = auth.HashPassword
+
+func TestMailLogHidesOldMailThatNamesAPrivateIssue(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzadca@administrator24.pl", "", "admin@dom.example.com")
+	tw.newIssue(tw.jan, "Brama garażowa", "all", "now")
+	tw.newIssue(tw.marta, "Sprawa wstydliwa", "private", "now") // number 2
+	// a notice written before the privacy flag existed: no flag, no entry, but it names the private issue
+	if _, err := e.st.DB.Exec(`INSERT INTO outbox (tenant_id, to_addr, from_name, subject, body, message_id, next_attempt_at, created_at, kind, priority, status, private)
+		VALUES (?, 'x@example.com', 'Domofon', 'Nowy wpis w sprawie #2', 'Szczegóły sprawy #2 wstydliwej', '<old1@domofon>', ?, ?, 'notice', 30, 'sent', 0)`,
+		tw.tenant.ID, store.Format(time.Now()), store.Format(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	_, body := tw.admin.get("/dom/admin/poczta")
+	if strings.Contains(body, "wstydliwej") || strings.Contains(body, "sprawie #2") {
+		t.Fatalf("an old mail about a private issue is visible: %s", body)
+	}
+}

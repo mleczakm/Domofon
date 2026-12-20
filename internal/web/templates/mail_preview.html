@@ -1,0 +1,10 @@
+{{define "content"}}
+<div class="stack">
+<h1>Podgląd przypisania e-maila</h1>
+<p>E-mail zostanie dopisany do sprawy <b>#{{.Data.Number}} {{.Data.Title}}</b>{{if .Data.Tenant}} wspólnoty {{.Data.Tenant}}{{end}}. Autor sprawy: {{.Data.Author}}. Powiadomionych osób: <b>{{.Data.Recipients}}</b>.{{if .Data.Closed}} Sprawa jest zamknięta.{{end}}</p>
+<blockquote class="card" style="white-space:pre-wrap">{{.Data.Excerpt}}</blockquote>
+<form method="post" action="{{.Data.Action}}" class="row">{{template "csrf" .CSRF}}
+{{if .Data.Tenant}}<input type="hidden" name="tenant" value="{{.Data.Tenant}}">{{end}}<input type="hidden" name="issue" value="{{.Data.Number}}">
+<button class="btn primary" type="submit" name="action" value="attach">Przypnij i powiadom</button><a class="btn" href="{{.Data.Back}}">Anuluj</a></form>
+</div>
+{{end}}

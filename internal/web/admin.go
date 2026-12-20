@@ -117,6 +117,22 @@ func (s *Server) resolveMail(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/"+t.Slug+"/admin", http.StatusSeeOther)
 		return
 	}
+	followers, err := s.Store.Followers(ctx, t.ID, issue.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	key := previewKey{"mail", t.ID, id, issue.ID, userFrom(ctx).ID}
+	if !s.previewed(key, len(followers)) {
+		// the preview comes first, also without JavaScript: the page asks for the confirmation
+		to := fmt.Sprintf("/%s/admin/poczta/%d/podglad?issue=%d", t.Slug, id, issue.Number)
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "preview_required", "preview": to})
+			return
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+		return
+	}
 	out, err := s.Store.AssignInbound(ctx, t.ID, id, issue.ID, s.replyLabel(in))
 	switch {
 	case errors.Is(err, store.ErrAlreadyHandled):
@@ -162,10 +178,45 @@ func (s *Server) previewMail(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"issue": issue.Number, "title": issue.Title, "recipients": len(followers),
-		"author": issue.Author.ShortName(), "closed": issue.Closed(), "entry_preview": excerpt(in.Body, 300),
-	})
+	s.notePreview(previewKey{"mail", t.ID, id, issue.ID, userFrom(ctx).ID}, len(followers))
+	s.answerPreview(w, r, mailPreviewPage{Action: fmt.Sprintf("/%s/admin/poczta/%d", t.Slug, id), Back: "/" + t.Slug + "/admin", MailID: id, Number: issue.Number,
+		Title: issue.Title, Author: issue.Author.ShortName(), Recipients: len(followers), Closed: issue.Closed(), Excerpt: excerpt(in.Body, 300)}, issue)
+}
+
+// previewAmbiguousMail is the same preview for the superadministrator's queue of e-mails that fit several
+// communities (query: tenant, issue).
+func (s *Server) previewAmbiguousMail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	u := userFrom(ctx)
+	if u == nil || !u.IsSuperadmin {
+		http.Error(w, "Tylko dla superadministratora.", http.StatusForbidden)
+		return
+	}
+	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	in, err := s.Store.AmbiguousByID(ctx, id)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	t, err := s.Store.TenantBySlug(ctx, r.URL.Query().Get("tenant"))
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	number, _ := strconv.ParseInt(r.URL.Query().Get("issue"), 10, 64)
+	issue, err := s.Store.IssueByNumber(ctx, t.ID, number)
+	if err != nil || issue.Visibility == "private" {
+		s.notFound(w, r)
+		return
+	}
+	followers, err := s.Store.Followers(ctx, t.ID, issue.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.notePreview(previewKey{"ambiguous", t.ID, id, issue.ID, u.ID}, len(followers))
+	s.answerPreview(w, r, mailPreviewPage{Action: fmt.Sprintf("/konto/poczta/%d", id), Back: "/konto", Tenant: t.Slug, MailID: id, Number: issue.Number,
+		Title: issue.Title, Author: issue.Author.ShortName(), Recipients: len(followers), Closed: issue.Closed(), Excerpt: excerpt(in.Body, 300), Ambiguous: true}, issue)
 }
 
 // ambiguousMail lists e-mails from managers that fit several communities (superadmin only; JSON until
@@ -237,6 +288,20 @@ func (s *Server) resolveAmbiguousMail(w http.ResponseWriter, r *http.Request) {
 	issue, err := s.Store.IssueByNumber(ctx, t.ID, number)
 	if err != nil || issue.Visibility == "private" {
 		done("Wybierz sprawę.")
+		return
+	}
+	followers, err := s.Store.Followers(ctx, t.ID, issue.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !s.previewed(previewKey{"ambiguous", t.ID, id, issue.ID, u.ID}, len(followers)) {
+		to := fmt.Sprintf("/konto/poczta/%d/podglad?tenant=%s&issue=%d", id, t.Slug, issue.Number)
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "preview_required", "preview": to})
+			return
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
 	switch _, err := s.Store.AssignAmbiguous(ctx, id, t.ID, issue.ID, s.replyLabel(in)); {

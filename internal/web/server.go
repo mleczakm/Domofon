@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,6 +42,7 @@ type Server struct {
 	WakeMail chan struct{}
 
 	wakeDispatch chan struct{}
+	previews     sync.Map // previewKey -> previewNote: attaching an e-mail needs a fresh preview
 	wakeJobs     chan struct{}
 
 	push      *push.Sender // nil when Web Push is off
@@ -123,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	r.Get("/konto", s.account)
 	r.Post("/konto/wspolnoty", s.createTenant)
 	r.Get("/konto/poczta", s.ambiguousMail)
+	r.Get("/konto/poczta/{id}/podglad", s.previewAmbiguousMail)
 	r.Post("/konto/poczta/{id}", s.resolveAmbiguousMail)
 	r.Get("/konto/dane", s.exportData)
 	r.Post("/konto/usun", s.deleteAccount)

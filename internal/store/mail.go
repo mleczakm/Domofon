@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -335,6 +337,10 @@ func (s *Store) RecentMail(ctx context.Context, tenantID int64) ([]OutMail, erro
 		return nil, err
 	}
 	defer rows.Close()
+	privateNumbers, err := s.privateIssueNumbers(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	var out []OutMail
 	for rows.Next() {
 		var m OutMail
@@ -346,6 +352,11 @@ func (s *Store) RecentMail(ctx context.Context, tenantID int64) ([]OutMail, erro
 			return nil, err
 		}
 		m.CreatedAt, m.NextAttemptAt, m.SentAt = ParseTime(created), ParseTime(next), nullTime(sent)
+		// Old rows (before the privacy flag) are judged by what they say: a mail that names the number of a
+		// private issue of this community is hidden as well, whether or not it carries the flag.
+		if !private && mentionsAny(m.Subject+" "+m.Body, privateNumbers) {
+			private = true
+		}
 		m.Private = private
 		if private {
 			m.Subject, m.Body = PrivateMailText, ""
@@ -353,6 +364,38 @@ func (s *Store) RecentMail(ctx context.Context, tenantID int64) ([]OutMail, erro
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+var issueNumberRef = regexp.MustCompile(`#(\d+)`)
+
+// privateIssueNumbers is the set of numbers of the private issues of a community.
+func (s *Store) privateIssueNumbers(ctx context.Context, tenantID int64) (map[string]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT number FROM issues WHERE tenant_id = ? AND visibility = 'private'`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var n int64
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[strconv.FormatInt(n, 10)] = true
+	}
+	return out, rows.Err()
+}
+
+func mentionsAny(text string, numbers map[string]bool) bool {
+	if len(numbers) == 0 {
+		return false
+	}
+	for _, m := range issueNumberRef.FindAllStringSubmatch(text, -1) {
+		if numbers[m[1]] {
+			return true
+		}
+	}
+	return false
 }
 
 // PrivateMailText stands for the subject of a message in a private issue where an administrator looks.

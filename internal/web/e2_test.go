@@ -993,3 +993,16 @@ func TestBlockPreviewDoesNotRevealPrivateIssues(t *testing.T) {
 		}
 	}
 }
+
+// getRaw is GET with Accept: application/json, returning the body as text.
+func (b *browser) getRaw(path string) (int, string) {
+	b.e.t.Helper()
+	code, raw := b.request(http.MethodGet, path, nil, "application/json")
+	return code, string(raw)
+}
+
+func (b *browser) getAs(path, accept string) (int, string) {
+	b.e.t.Helper()
+	code, raw := b.request(http.MethodGet, path, nil, accept)
+	return code, string(raw)
+}
