@@ -3,7 +3,7 @@
 {{define "header"}}
 <header class="top landing-top"><div class="wrap">
 <a class="brand" href="/">{{template "logo" 34}}<span>Domofon</span></a>
-<nav class="nav landing-nav" aria-label="Menu"><a href="#jak">Jak to działa</a><a href="#funkcje">Funkcje</a><a href="#dla-kogo">Dla kogo</a><a href="/logowanie">Zaloguj się</a><a class="btn primary" href="#kontakt">Porozmawiajmy</a></nav>
+<nav class="nav landing-nav" aria-label="Menu"><a href="#jak">Jak to działa</a><a href="#funkcje">Funkcje</a><a href="#dla-kogo">Dla kogo</a><a href="#wdrozenie">Cena i wdrożenie</a><a href="/logowanie">Zaloguj się</a><a class="btn primary" href="#kontakt">Porozmawiajmy</a></nav>
 </div></header>
 {{end}}
 {{define "main"}}
@@ -17,8 +17,8 @@
 <div class="row cta-row"><a class="btn primary big" href="#kontakt">Chcę Domofon dla swojej wspólnoty</a><a class="btn big ghost" href="#jak">Zobacz, jak działa</a>{{if .DemoEnabled}}<form method="post" action="/demo/start">{{template "csrf" .CSRF}}<button class="btn big ghost" type="submit">Wypróbuj demo</button></form>{{end}}</div>
 <ul class="assurances"><li>Zarządca nie potrzebuje konta</li><li>Działa w przeglądarce i jako aplikacja</li><li>Otwarty kod źródłowy</li></ul>
 </div>
-<div class="phone-stage reveal" aria-label="Przykładowa sprawa w aplikacji">
-<div class="phone">
+<div class="phone-stage reveal" role="img" aria-label="Przykładowy ekran aplikacji: sprawa „Nie domyka się brama garażowa” czeka na odpowiedź, a zarządca odpisał e-mailem, że serwis będzie w środę. Obserwujący sąsiedzi dostali powiadomienie.">
+<div class="phone" aria-hidden="true">
 <div class="phone-screen">
 <div class="island" aria-hidden="true"></div>
 <div class="push" aria-hidden="true">{{template "logo" 22}}<div><b>Domofon · Ogrodowa 12</b><span>Zarządca odpowiedział: serwis bramy w środę</span></div></div>
@@ -47,42 +47,82 @@
 </div></section>
 
 <section class="section" id="funkcje"><div class="wrap stack" style="gap:36px">
-<div class="section-head reveal"><span class="eyebrow">Funkcje</span><h2>Dopracowane w szczegółach, proste w codziennym użyciu</h2></div>
+<div class="section-head reveal"><span class="eyebrow">Funkcje</span><h2>Mniej telefonów i maili, więcej załatwionych spraw</h2></div>
+<div class="bento bento-main">
+<article class="tile tile-key reveal"><span class="key-no" aria-hidden="true">1</span><h3>Sąsiedzi popierają sprawę, a zarządca widzi jej skalę</h3><p>Zamiast dziesięciu takich samych zgłoszeń jest jedno, a pod nim „Mnie też dotyczy”. Zarządca dostaje liczbę lokali, których sprawa dotyczy.</p><div class="meter" aria-hidden="true"><span style="--v:.72"></span></div></article>
+<article class="tile tile-key reveal"><span class="key-no" aria-hidden="true">2</span><h3>Odpowiedź zarządcy trafia do wszystkich zainteresowanych</h3><p>Autor i obserwujący sąsiedzi widzą ją od razu na stronie, bez odświeżania, i dostają powiadomienie.</p><div class="live-demo" aria-hidden="true"><span class="bubble b1">Czy wiadomo coś o windzie?</span><span class="bubble b2 mgr">Technik będzie jutro o 9:00.</span></div></article>
+<article class="tile tile-key reveal"><span class="key-no" aria-hidden="true">3</span><h3>Zarządca odpowiada ze swojej skrzynki, bez konta</h3><p>Dostaje zwykły e-mail i odpisuje „Odpowiedz”. Nie instaluje programu, nie zapamiętuje kolejnego hasła.</p></article>
+</div>
 <div class="bento">
-<article class="tile tile-wide reveal"><h3>Na żywo, bez odświeżania</h3><p>Nowa odpowiedź zarządcy pojawia się od razu u wszystkich, którzy mają otwartą sprawę. Powiadomienia trafiają też na telefon.</p><div class="live-demo" aria-hidden="true"><span class="bubble b1">Czy wiadomo coś o windzie?</span><span class="bubble b2 mgr">Technik będzie jutro o 9:00.</span><span class="bubble b3">Dziękujemy!</span></div></article>
-<article class="tile reveal"><h3>Poparcie lokali</h3><p>Sąsiedzi popierają sprawę jednym dotknięciem. Zarządca widzi, ilu lokali dotyczy problem.</p><div class="meter" aria-hidden="true"><span style="--v:.72"></span></div></article>
-<article class="tile reveal"><h3>Sprawy prywatne</h3><p>Sprawa tylko między Tobą a zarządcą. Nie widzą jej sąsiedzi ani administrator wspólnoty.</p></article>
-
-<article class="tile tile-wide tile-brand reveal" id="kolory"><h3>Wspólnota z własnym charakterem</h3><p>Administrator wgrywa zdjęcie budynku, a Domofon dobiera z niego kolory wspólnoty i używa zdjęcia w tle. Kolory są dobierane tak, by tekst zawsze był czytelny — w jasnym i ciemnym motywie.</p><div class="palette-demo" aria-hidden="true"><div class="photo"></div><div class="swatches"><i style="background:#b5543f"></i><i style="background:#4778ab"></i><i style="background:#2b8246"></i><i style="background:#9a6a1f"></i></div></div></article>
-<article class="tile reveal"><h3>Wysyłka z namysłem</h3><p>Wiadomość może wyjść później, a sąsiedzi zdążą ją poprzeć albo zgłosić uwagi.</p></article>
-<article class="tile tile-wide reveal"><h3>Jak aplikacja na telefonie</h3><p>Domofon można dodać do ekranu głównego i dostawać powiadomienia jak z każdej innej aplikacji — bez sklepu i bez instalowania czegokolwiek przez zarządcę. Na komputerze działa w zwykłej przeglądarce.</p><div class="devices" aria-hidden="true"><span class="dev-phone"></span><span class="dev-laptop"></span></div></article>
+<article class="tile reveal"><h3>Sprawa tylko między Tobą a zarządcą</h3><p>Sprawę prywatną widzi tylko jej autor, a zarządca dostaje ją e-mailem. Nie widzą jej sąsiedzi ani administrator wspólnoty.</p></article>
+<article class="tile reveal"><h3>Czas na poparcie sąsiadów przed wysyłką</h3><p>Wiadomość może wyjść za 1, 3, 12 albo 24 godziny albo w najbliższy dzień roboczy. Do tego czasu sąsiedzi mogą ją poprzeć albo zgłosić uwagi.</p></article>
+<article class="tile tile-brand reveal" id="kolory"><h3>Zdjęcie Waszego budynku i własny adres wspólnoty</h3><p>Każda wspólnota ma adres w rodzaju domofon.mleczki.pl/twoja-ulica. Ze zdjęcia budynku Domofon dobiera kolory, zawsze czytelne.</p><div class="palette-demo" aria-hidden="true"><div class="photo"></div><div class="swatches"><i style="background:#b5543f"></i><i style="background:#4778ab"></i><i style="background:#2b8246"></i></div></div></article>
+<article class="tile tile-wide reveal"><h3>Na telefonie jak aplikacja, bez sklepu</h3><p>Domofon można dodać do ekranu głównego i dostawać powiadomienia. Na komputerze działa w zwykłej przeglądarce.</p></article>
+<article class="tile reveal"><h3>Historia każdej sprawy w jednym miejscu</h3><p>Zgłoszenie, odpowiedzi, załączniki i zmiany stanu. Nowy sąsiad od razu widzi, co już było zgłaszane.</p></article>
 </div>
 </div></section>
 
-<section class="section alt" id="dla-kogo"><div class="wrap split">
-<div class="split-card reveal"><span class="eyebrow">Mieszkańcy i wspólnoty</span><h2>Dla wspólnot i mieszkańców</h2>
+<section class="section alt" id="dla-kogo"><div class="wrap stack" style="gap:28px">
+<div class="section-head reveal"><span class="eyebrow">Dla kogo</span><h2>Każdy robi tylko to, co do niego należy</h2></div>
+<div class="split split3">
+<div class="split-card reveal"><h3>Dla mieszkańców</h3>
 <ul class="ticks"><li>Koniec z pytaniem „czy ktoś już to zgłaszał?”</li><li>Historia każdej sprawy w jednym miejscu</li><li>Dzwoneczek: obserwujesz tylko to, co Cię dotyczy</li><li>Działa na telefonie i komputerze</li></ul></div>
-<div class="split-card reveal"><span class="eyebrow">Zarządcy</span><h2>Dla zarządcy</h2>
+<div class="split-card reveal"><h3>Dla administratora i zarządu wspólnoty</h3>
+<ul class="ticks"><li>Aktywujesz konta: w środku są tylko mieszkańcy i właściciele</li><li>Ustawiasz adres zarządcy i domyślny termin wysyłki</li><li>Widzisz sprawy wspólne, ich stan i czas oczekiwania</li><li>Nie czytasz spraw prywatnych sąsiadów — nie masz do nich dostępu, i dobrze</li></ul></div>
+<div class="split-card reveal"><h3>Dla zarządcy</h3>
 <ul class="ticks"><li>Jedna odpowiedź zamiast dziesięciu takich samych maili</li><li>Bez nowego systemu i logowania: wystarczy poczta</li><li>Widać, ilu lokali dotyczy sprawa</li><li>Spokojniejsza skrzynka i mniej telefonów</li></ul></div>
+</div>
 </div></section>
 
-<section class="section" id="faq"><div class="wrap stack faq"><h2>Najczęstsze pytania</h2><details><summary>Jestem mieszkańcem. Jak dołączyć?</summary><p>Otwórz adres swojej wspólnoty otrzymany od administratora i zarejestruj konto. Administrator zatwierdza dostęp.</p></details><details><summary>Chcę wprowadzić Domofon we wspólnocie. Co dalej?</summary><p>Skontaktuj się z nami przez poniższy formularz, aby omówić uruchomienie.</p></details><details><summary>Czy zarządca potrzebuje konta?</summary><p>Nie. Zarządca odbiera wiadomości i odpowiada ze swojej skrzynki e-mail.</p></details></div></section>
+<section class="section" id="wdrozenie"><div class="wrap stack" style="gap:28px">
+<div class="section-head reveal"><span class="eyebrow">Cena i wdrożenie</span><h2>Ile to kosztuje i jak wygląda uruchomienie</h2></div>
+<div class="split split-price">
+<div class="split-card reveal price-card"><h3>Cena</h3>
+{{/* TODO(michał): cena albo zasada (np. „od X zł miesięcznie”, „za darmo dla pierwszych wspólnot”) — do uzupełnienia, nie zgadujemy */}}
+<p>Napisz przez formularz poniżej, a w odpowiedzi podam warunki dla Twojej wspólnoty, zanim cokolwiek uruchomimy.</p>
+<p class="muted">Zarządca i mieszkańcy niczego nie instalują i za nic nie płacą osobno.</p></div>
+<div class="split-card reveal"><h3>Uruchomienie krok po kroku</h3>
+{{/* TODO(michał): ile zwykle trwa uruchomienie — do uzupełnienia */}}
+<ol class="howto">
+<li><b>Rozmowa.</b> Piszesz kilka słów o budynku; ustalamy adres wspólnoty, np. domofon.mleczki.pl/twoja-ulica, i adres e-mail zarządcy.</li>
+<li><b>Administrator wspólnoty</b> zakłada konto, dostaje uprawnienia i wpisuje listę lokali.</li>
+<li><b>Mieszkańcy</b> dostają zaproszenia — link albo plakat z kodem QR na klatkę — i rejestrują się; administrator aktywuje konta.</li>
+<li><b>Zarządca</b> dostaje jeden krótki e-mail z prośbą o dodanie adresu sprawy@domofon.mleczki.pl do zaufanych. Nic więcej nie musi robić.</li>
+</ol></div>
+</div>
+</div></section>
+
+<section class="section" id="faq"><div class="wrap stack faq"><h2>Najczęstsze pytania</h2>
+<details id="faq-koszt"><summary>Ile to kosztuje?</summary><p>Warunki podaję w odpowiedzi na wiadomość z formularza — zanim cokolwiek uruchomimy. Mieszkańcy i zarządca nie płacą osobno i niczego nie instalują.</p>{{/* TODO(michał): spójnie z sekcją „Cena i wdrożenie” */}}</details>
+<details id="faq-dolacz"><summary>Jestem mieszkańcem. Jak dołączyć?</summary><p>Otwórz adres swojej wspólnoty — dostaniesz go od administratora w zaproszeniu albo z plakatu z kodem QR na klatce. Załóż konto z numerem lokalu i rolą (właściciel lub mieszkaniec). Administrator sprawdza, czy mieszkasz w budynku, i aktywuje konto; dostaniesz o tym e-mail.</p></details>
+<details id="faq-wdrozenie"><summary>Chcę wprowadzić Domofon we wspólnocie. Co dalej?</summary><p>Napisz przez formularz na dole strony. Ustalimy adres wspólnoty i e-mail zarządcy, a administrator wspólnoty dostanie konto z uprawnieniami. Potem zaprasza mieszkańców linkiem albo plakatem z kodem QR. Szczegóły w części <a href="#wdrozenie">Cena i wdrożenie</a>.</p></details>
+<details id="faq-zarzadca"><summary>Czy zarządca potrzebuje konta?</summary><p>Nie. Dostaje zwykły e-mail z tytułem sprawy, jej treścią, nazwiskiem autora z numerem lokalu i liczbą lokali, które ją popierają. Odpowiada przyciskiem „Odpowiedz” w swoim programie pocztowym, a odpowiedź sama trafia do sprawy. Może też dołączyć pliki, np. protokół w PDF.</p></details>
+<details id="faq-cisza"><summary>Co, jeśli zarządca nie odpowie?</summary><p>Domofon liczy dni robocze bez odpowiedzi (domyślnie progi 3, 7, 14 i 30 dni; administrator może je zmienić). Po kolejnych progach autor dostaje przypomnienie i propozycję ponaglenia, potem administrator wspólnoty dostaje sygnał, a na końcu możliwa jest eskalacja na wskazany adres. Nic nie wychodzi samo: ponaglenie i eskalację zawsze najpierw widzisz i potwierdzasz.</p></details>
+<details id="faq-dane"><summary>Gdzie są moje dane i kto je widzi?</summary><p>Dane są w bazie aplikacji na serwerze polskiego dostawcy mikr.us; pocztę przychodzącą odbiera Cloudflare, a formularz kontaktowy obsługuje Formspree (USA).{{/* TODO(michał): potwierdzić lokalizację serwera (kraj/UE) */}} Sprawę wspólną widzą mieszkańcy Twojej wspólnoty — z Twoim imieniem, pierwszą literą nazwiska i numerem lokalu. Sprawę prywatną widzisz tylko Ty, a zarządca dostaje ją e-mailem; nie widzi jej ani administrator wspólnoty, ani administrator serwisu w aplikacji. Szczegóły w <a href="/polityka-prywatnosci">polityce prywatności</a>.</p></details>
+<details id="faq-bez-smartfona"><summary>Czy sąsiad bez smartfona albo bez e-maila może korzystać?</summary><p>Smartfon nie jest potrzebny: Domofon działa w zwykłej przeglądarce na komputerze. Konto wymaga jednak adresu e-mail — na niego przychodzą potwierdzenia i powiadomienia. Osoba bez e-maila może założyć konto z pomocą bliskiej osoby, na jej adres, a sprawy wspólne może też zgłosić każdy sąsiad z tego samego budynku.</p></details>
+<details id="faq-rezygnacja"><summary>Jak zrezygnować i co z danymi?</summary><p>Każdy może pobrać swoje dane w formacie JSON i usunąć konto w jego ustawieniach; sprawy zostają w historii wspólnoty z etykietą „Usunięty użytkownik”. W sprawie rezygnacji całej wspólnoty i kopii jej danych napisz przez formularz.{{/* TODO(michał): co dokładnie dostaje wspólnota przy rezygnacji (eksport, termin usunięcia) */}}</p></details>
+</div></section>
 <section class="section" id="kontakt"><div class="wrap contact">
 <div class="copy">
-<h2 style="font-size:36px">Porozmawiajmy o Twojej wspólnocie</h2>
-<p style="font-size:17px" class="muted">Napisz kilka słów o budynku. Odezwę się, pokażę Domofon na żywo i przygotuję adres dla Twojej wspólnoty, np. domofon.mleczki.pl/twoja-ulica.</p>
+<h2>Porozmawiajmy o Twojej wspólnocie</h2>
+<p class="contact-lead">Napisz kilka słów o budynku. Odezwę się, pokażę Domofon na żywo i przygotuję adres dla Twojej wspólnoty, np. domofon.mleczki.pl/twoja-ulica.</p>
+{{/* TODO(michał): „Odezwę się w ciągu X dni roboczych” i bezpośredni adres e-mail jako alternatywa dla formularza */}}
 <p class="muted">Michał Mleczko, twórca Domofonu</p>
 </div>
-<form id="contact-form" class="card stack" method="post" action="https://formspree.io/f/mvkrwpwv">
-<div class="flash" data-contact-success role="status" tabindex="-1" hidden>Dziękujemy za wiadomość. Odezwiemy się na podany adres.</div>
-<div class="notice" data-contact-error role="alert" tabindex="-1" hidden>Nie udało się wysłać wiadomości. Sprawdź dane i spróbuj ponownie.</div>
+<form id="contact-form" class="card stack" method="post" action="https://formspree.io/f/mvkrwpwv" aria-describedby="contact-required">
+<div class="flash contact-done" data-contact-success role="status" tabindex="-1" hidden><div><b>Dziękuję za wiadomość.</b> Odezwę się na podany adres e-mail. Możesz zamknąć tę stronę.</div></div>
+<div class="notice" data-contact-error role="alert" tabindex="-1" hidden>Nie udało się wysłać wiadomości. Sprawdź połączenie i spróbuj ponownie — wpisana treść została.</div>
+<div class="error-summary" data-contact-summary role="alert" tabindex="-1" hidden><h3>Popraw formularz</h3><ul data-contact-summary-list></ul></div>
+<p class="hint" id="contact-required">Pola oznaczone „(wymagane)” trzeba wypełnić.</p>
 <input type="hidden" name="_subject" value="Domofon – zapytanie ze strony">
 <input type="text" name="_gotcha" tabindex="-1" autocomplete="off" aria-hidden="true" class="sr-only">
-<div class="row" style="align-items:flex-start"><div class="field" style="flex:1 1 180px"><label for="c-name">Imię i nazwisko</label><input id="c-name" name="name" autocomplete="name" required aria-describedby="c-name-error"><span class="error" id="c-name-error" data-contact-field-error="name"></span></div><div class="field" style="flex:1 1 180px"><label for="c-email">E-mail</label><input id="c-email" name="email" type="email" autocomplete="email" required aria-describedby="c-email-error"><span class="error" id="c-email-error" data-contact-field-error="email"></span></div></div>
-<div class="row" style="align-items:flex-start"><div class="field" style="flex:2 1 220px"><label for="c-address">Adres wspólnoty</label><input id="c-address" name="adres" aria-describedby="c-address-error"><span class="error" id="c-address-error" data-contact-field-error="adres"></span></div><div class="field" style="flex:1 1 120px"><label for="c-units">Liczba lokali</label><input id="c-units" name="lokale" inputmode="numeric" aria-describedby="c-units-error"><span class="error" id="c-units-error" data-contact-field-error="lokale"></span></div></div>
-<div class="field"><label for="c-msg">Wiadomość</label><textarea id="c-msg" name="message" rows="4" required aria-describedby="c-msg-error"></textarea><span class="error" id="c-msg-error" data-contact-field-error="message"></span></div>
+<div class="row" style="align-items:flex-start"><div class="field" style="flex:1 1 200px"><label for="c-name">Imię i nazwisko <span class="req">(wymagane)</span></label><span class="error" id="c-name-error" data-contact-field-error="name"></span><input id="c-name" name="name" autocomplete="name" required aria-describedby="c-name-error"></div>
+<div class="field" style="flex:1 1 200px"><label for="c-email">E-mail <span class="req">(wymagane)</span></label><span class="hint" id="c-email-hint">Na ten adres odpiszę, np. jan.kowalski@example.com</span><span class="error" id="c-email-error" data-contact-field-error="email"></span><input id="c-email" name="email" type="email" autocomplete="email" spellcheck="false" required aria-describedby="c-email-hint c-email-error"></div></div>
+<div class="row" style="align-items:flex-start"><div class="field" style="flex:2 1 220px"><label for="c-address">Adres wspólnoty <span class="opt">(opcjonalnie)</span></label><span class="error" id="c-address-error" data-contact-field-error="adres"></span><input id="c-address" name="adres" autocomplete="street-address" aria-describedby="c-address-error"></div>
+<div class="field" style="flex:1 1 130px"><label for="c-units">Liczba lokali <span class="opt">(opcjonalnie)</span></label><span class="error" id="c-units-error" data-contact-field-error="lokale"></span><input id="c-units" name="lokale" inputmode="numeric" pattern="[0-9]*" maxlength="5" aria-describedby="c-units-error"></div></div>
+<div class="field"><label for="c-msg">Wiadomość <span class="req">(wymagane)</span></label><span class="hint" id="c-msg-hint">Kilka zdań wystarczy: co chcielibyście poprawić w kontakcie z zarządcą.</span><span class="error" id="c-msg-error" data-contact-field-error="message"></span><textarea id="c-msg" name="message" rows="5" required aria-describedby="c-msg-hint c-msg-error"></textarea></div>
+<p class="privacy-note">Formularz wysyła wiadomość przez firmę Formspree z USA, która przekazuje ją do mnie e-mailem. Twoje dane służą tylko do odpowiedzi na wiadomość. Więcej w <a href="/polityka-prywatnosci">polityce prywatności</a>.</p>
 <button class="btn primary big" type="submit" data-contact-submit>Wyślij</button>
-<p class="hint">Wiadomość trafia przez Formspree, Inc. (USA). Szczegóły w <a href="/polityka-prywatnosci">polityce prywatności</a>.</p>
 </form>
 </div></section>
 {{end}}

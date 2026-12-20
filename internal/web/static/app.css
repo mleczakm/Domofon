@@ -566,3 +566,38 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 600; margin
 .dev-phone { width: 40px; height: 74px; border-radius: 11px; border: 3px solid var(--ink-2); background: linear-gradient(160deg, var(--brand-soft), var(--surface)); }
 .dev-laptop { position: relative; width: 132px; height: 80px; border-radius: 8px 8px 0 0; border: 3px solid var(--ink-2); border-bottom-width: 0; background: linear-gradient(160deg, var(--brand-soft), var(--surface)); }
 .dev-laptop::after { content: ""; position: absolute; left: -18px; right: -18px; bottom: -8px; height: 8px; border-radius: 0 0 8px 8px; background: var(--ink-2); }
+
+/* ===== Landing: key benefits, audiences, pricing, contact (UX brief P0) ===== */
+.bento-main { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tile-key { padding: 30px; border: 1.5px solid color-mix(in srgb, var(--brand) 30%, var(--line)); background: linear-gradient(180deg, color-mix(in srgb, var(--brand-soft) 55%, var(--surface)), var(--surface) 60%); }
+.tile-key h3 { font-size: 22px; line-height: 1.2; }
+.key-no { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; color: #fff; background: linear-gradient(135deg, var(--brand), var(--accent)); }
+@media (prefers-color-scheme: dark) { .key-no { color: #08110f; } }
+.bento .tile h3 { font-size: 19px; }
+.bento-main .tile h3 { font-size: 22px; }
+.split3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.split-card h3 { font-size: 21px; }
+.price-card { background: linear-gradient(180deg, color-mix(in srgb, var(--brand-soft) 60%, var(--surface)), var(--surface)); }
+.howto { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; color: var(--muted); }
+.howto b { color: var(--ink); }
+.steps li::after { color: color-mix(in srgb, var(--brand) 30%, transparent); }
+.steps li { padding-right: 76px; }
+.app-card { color: var(--muted); }
+.foot .wrap { color: var(--muted); }
+.foot a { color: var(--muted); }
+#kontakt h2 { font-size: clamp(28px, 3.6vw, 40px); }
+.contact-lead { font-size: 17px; color: var(--muted); }
+.req, .opt { font-weight: 500; color: var(--muted); }
+.field .hint { margin-top: -2px; }
+.field .error:empty { display: none; }
+.field:has(.error:not(:empty)) { border-left: 4px solid var(--danger); padding-left: 12px; }
+input[aria-invalid="true"], textarea[aria-invalid="true"] { border: 2px solid var(--danger); }
+.error-summary { border: 3px solid var(--danger); border-radius: 14px; padding: 16px 18px; background: var(--danger-soft); }
+.error-summary h3 { font-size: 18px; margin-bottom: 6px; }
+.error-summary ul { margin: 0; padding-left: 20px; }
+.error-summary a { color: var(--danger); font-weight: 600; }
+.privacy-note { font-size: 15px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.contact-done { font-size: 17px; }
+@media (max-width: 900px) { .bento-main, .split3 { grid-template-columns: 1fr; } }
+/* the skip link must sit above the sticky header when it gets focus */
+.skip { z-index: 100; border-radius: 10px; box-shadow: var(--shadow); font-weight: 600; }
