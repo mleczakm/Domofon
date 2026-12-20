@@ -41,3 +41,13 @@ To nie jest odbiór całych zadań ani integracja etapów. Kontrakt `docs/backen
 - Wyniki: `npm test --prefix tests/ui` — 2 przechodzą, 0 błędów; testy Go w gałęzi backendu (`-race`) przechodzą.
 - **Nie zintegrowano jeszcze** (backend udostępnia tylko JSON, szablony wymagają osobnych danych widoku): U06–U08 (paginacja, podgląd, kolejka), U10–U15 (życie sprawy, załączniki, przypomnienia, szkice), U16 (ustawienia skrótu `/{t}/ustawienia/skrot`), U17 (dodano `static/sw.js` — push bez cache; brakuje manifestu i widoku zgody na powiadomienia), U18 (zaproszenia, import lokali, plakat z QR), U19 (kreator startu, demo), U20 (ogłoszenia), U21–U23 (statystyki, diagnostyka, dane konta), U25 (z symulatorem `internal/extsys`).
   Kontrakty JSON: `docs/backend/e1.md` … `e5.md` na gałęzi `codex/domofon-backend`. Każdy z tych punktów wymaga dodania do szablonu pól (lub endpointu HTML) oraz testu przeglądarkowego; nie dodano atrap.
+
+## Kolejne wznowienie: zintegrowane E2–E5 i znane blokady
+
+Stan powyższych historycznych wpisów zastępuje ta sekcja. Backend E2–E5 scalony w `232ae71`, poprawka prywatności powiadomień w `8f773d0`; osobne punkty gotowości E1–E5 oraz `e5-fix1` są dostępne lokalnie. Bieżące zmiany interfejsu: `eb7a8f5` U09 (AJAX Formspree `mvkrwpwv`), `5ed8734` U06–U08, `27dde45` U11, `d96d881` U12/U13, `aa376dd` U15, `cc29282` U16, `e02c76b` U17. Szczegóły i ograniczenia: `e2.md`–`e5.md`.
+
+Wykryto błąd progów B14: sprawa bez potwierdzonej wysyłki SMTP może mieć `can_nudge=true`. Test regresji U14 wykonuje się z oznaczeniem TODO i rzeczywiście nie przechodzi asercji. Brak gotowej gałęzi z poprawką; nie prezentować ponagleń jako gotowych. Historyczny problem U02 z listą i licznikiem powiadomień przechodzi po `e5-fix1`, natomiast zastrzeżenia dotyczące dawnej poczty/dziennika z `e1.md` wymagają odrębnej weryfikacji.
+
+Pierwszy następny krok: sprawdzić nowe gałęzie `codex/domofon-ready-*-fix*`, poprawić i usunąć TODO U14 po regresji, a równolegle kontynuować U18–U23 zgodnie z kontraktami. Nie scalać nieoznaczonego HEAD backendu. Testy wyłącznie na lokalnych syntetycznych danych; bez SMTP, bez prawdziwych zgłoszeń Formspree i bez wdrożenia.
+
+Aktualnie dostępne są także: U10 historia i edycja lokalu/roli z potwierdzeniem; U18 tworzenie, status i unieważnianie zaproszeń oraz zachowanie kodu w rejestracji; U19 lista gotowości; U21 tabela miar i CSV; U22 diagnostyka; U23 eksport JSON. Są to części odpowiednich zadań, a nie odbiór całych etapów. U18 wymaga jeszcze importu i plakatu QR, U19 kreatora i demo, U20 interfejsu ogłoszeń, U21 trendu, U23 samoobsługowej anonimizacji; U25 pozostaje prototypem. Porównanie i dalszy zakres zapisano w notatkach etapowych.
