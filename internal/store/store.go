@@ -31,12 +31,15 @@ type Store struct {
 	FilesDir string
 }
 
+// driverName is the database/sql driver; tests replace it with a query-counting wrapper.
+var driverName = "sqlite"
+
 // Open opens (and creates) the SQLite database at path and applies migrations.
 func Open(ctx context.Context, path string) (*Store, error) {
 	dsn := "file:" + path + "?_txlock=immediate" +
 		"&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, err
 	}

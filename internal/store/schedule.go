@@ -480,3 +480,164 @@ func (s *Store) Reactions(ctx context.Context, tenantID int64, e Entry) (Entry, 
 	err := s.fillReactions(ctx, tenantID, &e, 0)
 	return e, err
 }
+
+// fillReactionsBatch does for every message to the manager of an issue what fillReactions does for one, with
+// a fixed number of queries: the live counts (for messages not yet released), the viewer's votes and the
+// objections come from four queries whatever the length of the thread.
+func (s *Store) fillReactionsBatch(ctx context.Context, tenantID, issueID, viewer int64, es []Entry) error {
+	var idx []int
+	for i := range es {
+		if es[i].Kind == "to_manager" {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 {
+		return nil
+	}
+	pos := map[int64]int{}
+	for _, i := range idx {
+		pos[es[i].ID] = i
+	}
+	var affected int
+	live := false
+	for _, i := range idx {
+		if !es[i].Frozen {
+			live = true
+		}
+	}
+	type votes struct{ support, object map[string]bool }
+	byEntry := map[int64]*votes{}
+	authorUnit := map[int64]string{}
+	if live {
+		if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT m.unit) FROM supporters sp
+			JOIN memberships m ON m.user_id = sp.user_id AND m.tenant_id = ? AND m.status = 'approved' WHERE sp.issue_id = ?`, tenantID, issueID).Scan(&affected); err != nil {
+			return err
+		}
+		rows, err := s.DB.QueryContext(ctx, `SELECT r.entry_id, r.kind, m.unit FROM reactions r
+			JOIN entries e ON e.id = r.entry_id
+			JOIN memberships m ON m.user_id = r.user_id AND m.tenant_id = ? AND m.status = 'approved' WHERE e.issue_id = ?`, tenantID, issueID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			var kind, unit string
+			if err := rows.Scan(&id, &kind, &unit); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			v := byEntry[id]
+			if v == nil {
+				v = &votes{map[string]bool{}, map[string]bool{}}
+				byEntry[id] = v
+			}
+			if kind == "support" {
+				v.support[unit] = true
+			} else {
+				v.object[unit] = true
+			}
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		urows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT m.user_id, m.unit FROM memberships m JOIN entries e ON e.author_id = m.user_id
+			WHERE m.tenant_id = ? AND e.issue_id = ? AND e.kind = 'to_manager'`, tenantID, issueID)
+		if err != nil {
+			return err
+		}
+		for urows.Next() {
+			var uid int64
+			var unit string
+			if err := urows.Scan(&uid, &unit); err != nil {
+				_ = urows.Close()
+				return err
+			}
+			authorUnit[uid] = unit
+		}
+		_ = urows.Close()
+		if err := urows.Err(); err != nil {
+			return err
+		}
+	}
+	mine := map[int64]string{}
+	if viewer > 0 {
+		rows, err := s.DB.QueryContext(ctx, `SELECT r.entry_id, r.kind FROM reactions r JOIN entries e ON e.id = r.entry_id WHERE e.issue_id = ? AND r.user_id = ?`, issueID, viewer)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			var kind string
+			if err := rows.Scan(&id, &kind); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			mine[id] = kind
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	orows, err := s.DB.QueryContext(ctx, `SELECT r.entry_id, u.first_name, u.last_name, COALESCE(m.unit, ''), r.reason FROM reactions r
+		JOIN entries e ON e.id = r.entry_id JOIN users u ON u.id = r.user_id LEFT JOIN memberships m ON m.user_id = r.user_id AND m.tenant_id = ?
+		WHERE e.issue_id = ? AND r.kind = 'object' ORDER BY r.created_at`, tenantID, issueID)
+	if err != nil {
+		return err
+	}
+	objections := map[int64][]Objection{}
+	for orows.Next() {
+		var id int64
+		var u User
+		var unit string
+		var o Objection
+		if err := orows.Scan(&id, &u.FirstName, &u.LastName, &unit, &o.Reason); err != nil {
+			_ = orows.Close()
+			return err
+		}
+		o.Label = u.ShortName()
+		if unit != "" {
+			o.Label += " · lok. " + unit
+		}
+		objections[id] = append(objections[id], o)
+	}
+	_ = orows.Close()
+	if err := orows.Err(); err != nil {
+		return err
+	}
+	for _, i := range idx {
+		e := &es[i]
+		if !e.Frozen {
+			support, object := map[string]bool{}, map[string]bool{}
+			if u, ok := authorUnit[e.AuthorID]; ok {
+				support[u] = true // the author's flat supports the author's own message
+			}
+			if v := byEntry[e.ID]; v != nil {
+				for u := range v.support {
+					support[u] = true
+				}
+				for u := range v.object {
+					object[u] = true
+				}
+			}
+			c := Counts{Affected: affected}
+			for u := range support {
+				if object[u] {
+					c.Conflict++
+				} else {
+					c.Support++
+				}
+			}
+			for u := range object {
+				if !support[u] {
+					c.Object++
+				}
+			}
+			e.Affected, e.Support, e.Object, e.Conflict = c.Affected, c.Support, c.Object, c.Conflict
+		}
+		e.Mine = mine[e.ID]
+		e.Objections = objections[e.ID]
+	}
+	return nil
+}

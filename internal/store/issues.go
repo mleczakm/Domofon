@@ -591,11 +591,10 @@ func (s *Store) Entries(ctx context.Context, tenantID, issueID, viewer int64) ([
 	}
 	for i := range out {
 		out[i].Attachments = files[out[i].ID]
-		if out[i].Kind == "to_manager" {
-			if err := s.fillReactions(ctx, tenantID, &out[i], viewer); err != nil {
-				return nil, err
-			}
-		}
+	}
+	// one set of queries for the whole thread, not five per message
+	if err := s.fillReactionsBatch(ctx, tenantID, issueID, viewer, out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
