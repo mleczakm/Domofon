@@ -640,6 +640,36 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(data.level,0,'nie należy naliczać progów oczekiwania przed potwierdzeniem dostarczenia');
       } finally { await history.close(); }
     });
+    await t.test('U02: kolejka nie ujawnia zdarzenia prywatnej sprawy', {todo:'B02: kolejka zwraca numer prywatnej sprawy'}, async () => {
+      const history=await browser.newPage({storageState:adminState});
+      try {
+        const response=await history.request.get(url+'/slowackiego2/admin/kolejka');
+        assert.equal(response.status(),200);
+        const queue=await response.json();
+        assert.equal(queue.items.some(item=>item.issue_number===3),false,'administrator nie powinien widzieć zdarzenia prywatnej sprawy');
+      } finally { await history.close(); }
+    });
+    await t.test('U02: administrator nie może zmienić stanu prywatnej wiadomości', {todo:'B02: operacja kolejki nie sprawdza widoczności'}, async () => {
+      const history=await browser.newPage({storageState:adminState});
+      try {
+        const entry=execFileSync('python3',['-c',"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"SELECT id FROM entries WHERE body='PRYWATNA SYNTETYCZNA NIEPEWNA'\").fetchone()[0])",env.DATABASE_PATH],{encoding:'utf8'}).trim();
+        await history.goto(url+'/slowackiego2/admin');
+        const csrf=await history.locator('input[name=_csrf]').first().inputValue();
+        const response=await history.request.post(url+'/slowackiego2/admin/kolejka/'+entry+'/ponow',{form:{_csrf:csrf,action:'mark_sent',confirm:'1'},headers:{Accept:'application/json'}});
+        assert.ok([403,404].includes(response.status()),'zmiana prywatnego wpisu powinna być zabroniona, otrzymano '+response.status());
+      } finally { await history.close(); }
+    });
+    await t.test('U02: podgląd blokady nie ujawnia liczby prywatnych spraw', {todo:'B02: podgląd skutków ujawnia prywatne sprawy'}, async () => {
+      const history=await browser.newPage({storageState:adminState});
+      try {
+        const members=await (await history.request.get(url+'/slowackiego2/admin/czlonkowie?q=jan%40example.com')).json();
+        assert.equal(members.members.length,1);
+        const response=await history.request.get(url+'/slowackiego2/admin/czlonkowie/'+members.members[0].id+'/skutki?decision=block');
+        assert.equal(response.status(),200);
+        const preview=await response.json();
+        assert.doesNotMatch(preview.consequences.join(' '),/prywatn/i,'administrator nie powinien poznać liczby cudzych prywatnych spraw');
+      } finally { await history.close(); }
+    });
     await t.test('U02: historyczne powiadomienie nie ujawnia prywatnej sprawy administratorowi', async () => {
       const history=await browser.newPage({storageState:adminState});
       try {
