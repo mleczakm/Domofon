@@ -96,7 +96,7 @@ func (s *Server) MailSent(t time.Time) { s.lastMail.Store(t.Unix()) }
 // reserved slugs cannot be community names because they are routes or files.
 var reserved = map[string]bool{
 	"static": true, "healthz": true, "hooks": true, "logowanie": true, "weryfikacja": true, "wyloguj": true, "konto": true,
-	"potwierdz": true, "push": true, "demo": true, "superadmin": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
+	"potwierdz": true, "sitemap.xml": true, "push": true, "demo": true, "superadmin": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
 	"favicon.ico": true, "robots.txt": true, "polityka-prywatnosci": true, "regulamin": true,
 }
 
@@ -121,7 +121,20 @@ func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(staticFS, "static")
 	r.Handle("/static/*", http.StripPrefix("/static/", cacheStatic(http.FileServer(http.FS(static)))))
 	r.Get("/robots.txt", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("User-agent: *\nAllow: /$\nDisallow: /\n"))
+		// only the public pages of Domofon itself; communities and accounts stay out of search engines
+		base := strings.TrimSuffix(s.Cfg.BaseURL.String(), "/")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("User-agent: *\nAllow: /$\nAllow: /polityka-prywatnosci$\nAllow: /static/\nDisallow: /\n\nSitemap: " + base + "/sitemap.xml\n"))
+	})
+	r.Get("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		base := strings.TrimSuffix(s.Cfg.BaseURL.String(), "/")
+		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+		_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+			`<url><loc>` + base + `/</loc><changefreq>monthly</changefreq><priority>1.0</priority></url>` +
+			`<url><loc>` + base + `/polityka-prywatnosci</loc><changefreq>yearly</changefreq><priority>0.3</priority></url></urlset>` + "\n"))
+	})
+	r.Get("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/static/favicon-32.png", http.StatusMovedPermanently)
 	})
 	r.Get("/healthz", s.health)
 	r.Get("/", s.landing)
@@ -153,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	r.Route("/{tenant}", func(r chi.Router) {
 		r.Use(s.loadTenant)
 		r.Get("/", s.tenantHome)
+		r.Get("/okladka/{file}", s.coverImage)
 		r.Get("/dolacz/{kod}", s.joinInvite)
 		r.Get("/rejestracja", s.registerForm)
 		r.Post("/rejestracja", s.register)
@@ -214,6 +228,9 @@ func (s *Server) Handler() http.Handler {
 				r.Get("/admin/poczta", s.mailLog)
 				r.Get("/admin/poczta/{id}/podglad", s.previewMail)
 				r.Post("/admin/ustawienia", s.saveTenantSettings)
+				r.Post("/admin/wyglad", s.saveCover)
+				r.Post("/admin/wyglad/kolor", s.pickColor)
+				r.Post("/admin/wyglad/usun", s.removeCover)
 				r.Get("/admin/integracja", s.extState)
 				r.Post("/admin/integracja/wyslij", s.extPush)
 				r.Post("/admin/integracja/importuj", s.extImport)
@@ -245,7 +262,11 @@ func (s *Server) Handler() http.Handler {
 
 func cacheStatic(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if r.URL.Query().Get("v") == assetVersion { // fingerprinted address: the content never changes under it
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		}
 		h.ServeHTTP(w, r)
 	})
 }

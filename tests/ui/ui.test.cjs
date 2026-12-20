@@ -942,5 +942,33 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
         assert.equal(await page.getByLabel('Progi oczekiwania w dniach roboczych').inputValue(),'2,5,10,20');
       } finally { await page.close(); }
     });
+    await t.test('Wygląd: zdjęcie wspólnoty daje kolory i tło, także bez JavaScriptu na telefonie', async () => {
+      const photo=new PNG({width:480,height:320});
+      for(let y=0;y<320;y++) for(let x=0;x<480;x++){const i=(y*480+x)*4;const wall=y>110;photo.data[i]=wall?168:112;photo.data[i+1]=wall?72:166;photo.data[i+2]=wall?52:222;photo.data[i+3]=255;}
+      const page=await browser.newPage({storageState:adminState,javaScriptEnabled:false,viewport:{width:390,height:844}});
+      const brand=()=>page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--brand').trim());
+      try {
+        await page.goto(url+'/slowackiego2/admin');
+        const before=await brand();
+        await page.locator('#cover-photo').setInputFiles({name:'blok.png',mimeType:'image/png',buffer:PNG.sync.write(photo)});
+        await page.getByRole('button',{name:'Zapisz zdjęcie i dobierz kolory'}).click();
+        await page.getByText('Zapisano zdjęcie.',{exact:false}).waitFor();
+        assert.ok(await page.locator('.swatch').count()>=2);
+        const brick=await brand();
+        assert.notEqual(brick,before);
+        await page.locator('.swatch input').nth(1).check();
+        await page.getByRole('button',{name:'Zapisz kolor'}).click();
+        await page.getByText('Zmieniono kolor wspólnoty.').waitFor();
+        assert.notEqual(await brand(),brick);
+        await page.goto(url+'/slowackiego2/');
+        assert.ok(await page.locator('.cover-hero').isVisible());
+        assert.ok(await page.getByRole('navigation',{name:'Szybka nawigacja'}).isVisible());
+        await noOverflow(page);
+        await page.goto(url+'/slowackiego2/admin');
+        await page.getByRole('button',{name:'Usuń zdjęcie i wróć do kolorów Domofonu'}).click();
+        await page.getByText('Usunięto zdjęcie.',{exact:false}).waitFor();
+        assert.equal(await brand(),before);
+      } finally { await page.close(); }
+    });
   } finally { if(browser) await browser.close(); server.kill(); fs.rmSync(temp,{recursive:true,force:true}); }
 });

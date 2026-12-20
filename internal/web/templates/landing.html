@@ -1,41 +1,72 @@
-{{define "head"}}<script src="/static/contact.js" defer></script>{{end}}
+{{define "head"}}<script src="/static/contact.js" defer></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Domofon","url":"{{.Canonical}}","applicationCategory":"BusinessApplication","operatingSystem":"Przeglądarka, Android, iOS","inLanguage":"pl","description":"{{.Description}}","isAccessibleForFree":true}</script>{{end}}
 {{define "header"}}
-<header class="top"><div class="wrap">
-<a class="brand" href="/">{{template "logo" 32}}<span>Domofon</span></a>
-<nav class="nav" aria-label="Menu" style="margin-left:auto;align-items:center"><a href="#jak">Jak to działa</a><a href="#dla-kogo">Dla kogo</a><a href="/logowanie">Zaloguj się</a><a class="btn primary" href="#kontakt" style="padding:0 18px;border:0">Porozmawiajmy</a></nav>
+<header class="top landing-top"><div class="wrap">
+<a class="brand" href="/">{{template "logo" 34}}<span>Domofon</span></a>
+<nav class="nav landing-nav" aria-label="Menu"><a href="#jak">Jak to działa</a><a href="#funkcje">Funkcje</a><a href="#dla-kogo">Dla kogo</a><a href="/logowanie">Zaloguj się</a><a class="btn primary" href="#kontakt">Porozmawiajmy</a></nav>
 </div></header>
 {{end}}
 {{define "main"}}
-<section class="hero"><div class="wrap">
-<div class="copy">
-<h1>Sprawy wspólnoty do zarządcy. Odpowiedzi widzą wszyscy zainteresowani.</h1>
+<section class="hero2">
+<div class="mesh" aria-hidden="true"><span></span><span></span><span></span></div>
+<div class="wrap hero2-grid">
+<div class="hero2-copy reveal">
+<span class="eyebrow">Dla wspólnot mieszkaniowych</span>
+<h1>Sprawy wspólnoty idą do zarządcy. <em>Odpowiedź widzą wszyscy, których dotyczy.</em></h1>
 <p class="lead">Mieszkańcy zgłaszają usterki i pytania w jednym miejscu. Zarządca dostaje zwykły e-mail i odpowiada ze swojej skrzynki, a odpowiedź od razu trafia do autora i sąsiadów, którzy obserwują sprawę.</p>
-<div class="row"><a class="btn primary big" href="#kontakt">Chcę Domofon dla swojej wspólnoty</a><a class="btn big" href="#jak">Zobacz, jak działa</a>{{if .DemoEnabled}}<form method="post" action="/demo/start">{{template "csrf" .CSRF}}<button class="btn big" type="submit">Wypróbuj demo</button></form>{{end}}</div>
+<div class="row cta-row"><a class="btn primary big" href="#kontakt">Chcę Domofon dla swojej wspólnoty</a><a class="btn big ghost" href="#jak">Zobacz, jak działa</a>{{if .DemoEnabled}}<form method="post" action="/demo/start">{{template "csrf" .CSRF}}<button class="btn big ghost" type="submit">Wypróbuj demo</button></form>{{end}}</div>
+<ul class="assurances"><li>Zarządca nie potrzebuje konta</li><li>Działa w przeglądarce i jako aplikacja</li><li>Otwarty kod źródłowy</li></ul>
 </div>
-<div class="demo" aria-label="Przykładowa sprawa">
-<div class="card stack" style="gap:6px;padding:14px 16px"><div><span class="pill waiting">Czeka na odpowiedź</span></div><b style="font-family:var(--display);font-size:17px">Nie domyka się brama garażowa</b><span class="muted">Piotr S. · lok. 27 · popierają 3 lokale</span></div>
-<div class="card stack entry manager_reply" style="gap:6px;padding:14px 16px"><span class="tag in" style="align-self:flex-start">Zarządca odpowiedział e-mailem · przed chwilą</span><p style="font-size:14px">Serwis bramy zamówiony na środę. Do tego czasu brama działa w trybie ręcznym.</p></div>
-<div class="toast" style="animation:none">{{template "bellicon"}}<span>11 obserwujących dostało powiadomienie</span></div>
+<div class="phone-stage reveal" aria-label="Przykładowa sprawa w aplikacji">
+<div class="phone">
+<div class="phone-screen">
+<div class="island" aria-hidden="true"></div>
+<div class="push" aria-hidden="true">{{template "logo" 22}}<div><b>Domofon · Ogrodowa 12</b><span>Zarządca odpowiedział: serwis bramy w środę</span></div></div>
+<div class="app-cover"><span>Wspólnota</span><b>Ogrodowa 12</b></div>
+<div class="app-body">
+<div class="app-card"><span class="pill waiting">Czeka na odpowiedź</span><b>Nie domyka się brama garażowa</b><small>Piotr S. · lok. 27 · popierają 3 lokale</small></div>
+<div class="app-card reply"><span class="tag in">Zarządca · e-mail · przed chwilą</span><p>Serwis bramy zamówiony na środę. Do tego czasu brama działa w trybie ręcznym.</p></div>
+<div class="app-card dim"><span class="pill closed">Zamknięta</span><b>Wymiana żarówek na klatce B</b></div>
+</div>
+<div class="app-tabbar" aria-hidden="true"><i></i><i></i><i class="plus"></i><i></i><i></i></div>
+</div>
+</div>
+<div class="chip chip-a" aria-hidden="true">{{template "bellicon"}} 11 obserwujących dostało powiadomienie</div>
+<div class="chip chip-b" aria-hidden="true"><span class="dot"></span> Na żywo</div>
+</div>
+</div>
+</section>
+
+<section class="section" id="jak"><div class="wrap stack" style="gap:36px">
+<div class="section-head reveal"><span class="eyebrow">Jak to działa</span><h2>Trzy kroki zamiast dziesięciu takich samych maili</h2></div>
+<ol class="steps">
+<li class="reveal"><span class="step-ico">{{template "ico-person"}}</span><h3>Mieszkańcy dołączają</h3><p>Rejestracja z numerem lokalu i rolą. Konto aktywuje administrator wspólnoty, więc w środku są tylko sąsiedzi.</p></li>
+<li class="reveal"><span class="step-ico">{{template "ico-send"}}</span><h3>Sprawa idzie do zarządcy</h3><p>Zwykły e-mail z liczbą lokali, które popierają sprawę. Zarządca niczego nie instaluje i nigdzie się nie loguje.</p></li>
+<li class="reveal"><span class="step-ico">{{template "bellicon"}}</span><h3>Odpowiedź wraca do wszystkich</h3><p>E-mail albo powiadomienie na żywo na stronie: kto obserwuje sprawę, ten wie pierwszy.</p></li>
+</ol>
+</div></section>
+
+<section class="section" id="funkcje"><div class="wrap stack" style="gap:36px">
+<div class="section-head reveal"><span class="eyebrow">Funkcje</span><h2>Dopracowane w szczegółach, proste w codziennym użyciu</h2></div>
+<div class="bento">
+<article class="tile tile-wide reveal"><h3>Na żywo, bez odświeżania</h3><p>Nowa odpowiedź zarządcy pojawia się od razu u wszystkich, którzy mają otwartą sprawę. Powiadomienia trafiają też na telefon.</p><div class="live-demo" aria-hidden="true"><span class="bubble b1">Czy wiadomo coś o windzie?</span><span class="bubble b2 mgr">Technik będzie jutro o 9:00.</span><span class="bubble b3">Dziękujemy!</span></div></article>
+<article class="tile reveal"><h3>Poparcie lokali</h3><p>Sąsiedzi popierają sprawę jednym dotknięciem. Zarządca widzi, ilu lokali dotyczy problem.</p><div class="meter" aria-hidden="true"><span style="--v:.72"></span></div></article>
+<article class="tile reveal"><h3>Sprawy prywatne</h3><p>Sprawa tylko między Tobą a zarządcą. Nie widzą jej sąsiedzi ani administrator wspólnoty.</p></article>
+
+<article class="tile tile-wide tile-brand reveal" id="kolory"><h3>Wspólnota z własnym charakterem</h3><p>Administrator wgrywa zdjęcie budynku, a Domofon dobiera z niego kolory wspólnoty i używa zdjęcia w tle. Kolory są dobierane tak, by tekst zawsze był czytelny — w jasnym i ciemnym motywie.</p><div class="palette-demo" aria-hidden="true"><div class="photo"></div><div class="swatches"><i style="background:#b5543f"></i><i style="background:#4778ab"></i><i style="background:#2b8246"></i><i style="background:#9a6a1f"></i></div></div></article>
+<article class="tile reveal"><h3>Wysyłka z namysłem</h3><p>Wiadomość może wyjść później, a sąsiedzi zdążą ją poprzeć albo zgłosić uwagi.</p></article>
+<article class="tile tile-wide reveal"><h3>Jak aplikacja na telefonie</h3><p>Domofon można dodać do ekranu głównego i dostawać powiadomienia jak z każdej innej aplikacji — bez sklepu i bez instalowania czegokolwiek przez zarządcę. Na komputerze działa w zwykłej przeglądarce.</p><div class="devices" aria-hidden="true"><span class="dev-phone"></span><span class="dev-laptop"></span></div></article>
 </div>
 </div></section>
 
-<section class="section" id="jak"><div class="wrap stack" style="gap:28px">
-<h2 style="font-size:36px">Jak to działa</h2>
-<div class="grid3">
-<div class="card stack" style="gap:8px"><span class="step">1</span><h3>Mieszkańcy dołączają</h3><p class="muted">Rejestracja z numerem lokalu i rolą. Konto aktywuje administrator wspólnoty, więc w środku są tylko sąsiedzi.</p></div>
-<div class="card stack" style="gap:8px"><span class="step">2</span><h3>Sprawa idzie do zarządcy</h3><p class="muted">Zwykły e-mail z liczbą lokali, które popierają sprawę. Zarządca niczego nie instaluje i nigdzie się nie loguje.</p></div>
-<div class="card stack" style="gap:8px"><span class="step">3</span><h3>Odpowiedź wraca do wszystkich</h3><p class="muted">E-mail albo powiadomienie na żywo na stronie: kto obserwuje sprawę, ten wie pierwszy.</p></div>
-</div>
-</div></section>
-
-<section class="section alt" id="dla-kogo"><div class="wrap grid2">
-<div class="stack" style="gap:12px"><h2 style="font-size:30px">Dla wspólnot i mieszkańców</h2>
+<section class="section alt" id="dla-kogo"><div class="wrap split">
+<div class="split-card reveal"><span class="eyebrow">Mieszkańcy i wspólnoty</span><h2>Dla wspólnot i mieszkańców</h2>
 <ul class="ticks"><li>Koniec z pytaniem „czy ktoś już to zgłaszał?”</li><li>Historia każdej sprawy w jednym miejscu</li><li>Dzwoneczek: obserwujesz tylko to, co Cię dotyczy</li><li>Działa na telefonie i komputerze</li></ul></div>
-<div class="stack" style="gap:12px"><h2 style="font-size:30px">Dla zarządcy</h2>
+<div class="split-card reveal"><span class="eyebrow">Zarządcy</span><h2>Dla zarządcy</h2>
 <ul class="ticks"><li>Jedna odpowiedź zamiast dziesięciu takich samych maili</li><li>Bez nowego systemu i logowania: wystarczy poczta</li><li>Widać, ilu lokali dotyczy sprawa</li><li>Spokojniejsza skrzynka i mniej telefonów</li></ul></div>
 </div></section>
 
-<section class="section" id="faq"><div class="wrap stack"><h2>Najczęstsze pytania</h2><details><summary>Jestem mieszkańcem. Jak dołączyć?</summary><p>Otwórz adres swojej wspólnoty otrzymany od administratora i zarejestruj konto. Administrator zatwierdza dostęp.</p></details><details><summary>Chcę wprowadzić Domofon we wspólnocie. Co dalej?</summary><p>Skontaktuj się z nami przez poniższy formularz, aby omówić uruchomienie.</p></details><details><summary>Czy zarządca potrzebuje konta?</summary><p>Nie. Zarządca odbiera wiadomości i odpowiada ze swojej skrzynki e-mail.</p></details></div></section>
+<section class="section" id="faq"><div class="wrap stack faq"><h2>Najczęstsze pytania</h2><details><summary>Jestem mieszkańcem. Jak dołączyć?</summary><p>Otwórz adres swojej wspólnoty otrzymany od administratora i zarejestruj konto. Administrator zatwierdza dostęp.</p></details><details><summary>Chcę wprowadzić Domofon we wspólnocie. Co dalej?</summary><p>Skontaktuj się z nami przez poniższy formularz, aby omówić uruchomienie.</p></details><details><summary>Czy zarządca potrzebuje konta?</summary><p>Nie. Zarządca odbiera wiadomości i odpowiada ze swojej skrzynki e-mail.</p></details></div></section>
 <section class="section" id="kontakt"><div class="wrap contact">
 <div class="copy">
 <h2 style="font-size:36px">Porozmawiajmy o Twojej wspólnocie</h2>

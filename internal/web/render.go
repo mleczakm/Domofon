@@ -111,6 +111,7 @@ var funcs = template.FuncMap{
 		}
 		return strings.ToUpper(out)
 	},
+	"swatches": swatchesOf,
 	"year":     func() int { return time.Now().Year() },
 	"sendTime": sendTime,
 	"delays":   delays,
@@ -153,11 +154,19 @@ type View struct {
 	Turnstile          string
 	ContactURL         string
 	BaseURL            string
-	DemoEnabled        bool   // DEMO_ENABLED: the landing page may offer the demonstration
-	IntegrationEnabled bool   // local simulator only
-	Events             string // live updates stream of the community, for approved members
-	Issue              int64  // number of the issue shown, for live timeline refresh
-	Data               any
+	DemoEnabled        bool // DEMO_ENABLED: the landing page may offer the demonstration
+	IntegrationEnabled bool // local simulator only
+	// the look of the community: palette, browser bar colours and cover photo (empty for the default look)
+	ThemeCSS                   template.CSS
+	ThemeColor, ThemeColorDark string
+	Cover, CoverSmall          string
+	// for search engines and link previews
+	Description, Canonical string
+	Index                  bool   // only public pages of Domofon itself may be indexed
+	Asset                  string // release, appended to style and script addresses so a deploy refreshes them
+	Events                 string // live updates stream of the community, for approved members
+	Issue                  int64  // number of the issue shown, for live timeline refresh
+	Data                   any
 }
 
 func (s *Server) view(w http.ResponseWriter, r *http.Request, title string, data any) View {
@@ -175,8 +184,10 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request, title string, data
 		BaseURL:            s.Cfg.BaseURL.String(),
 		DemoEnabled:        s.Cfg.Demo,
 		IntegrationEnabled: s.ext != nil,
+		Asset:              assetVersion,
 		Data:               data,
 	}
+	v.ThemeCSS, v.ThemeColor, v.ThemeColorDark, v.Cover, v.CoverSmall = themeOf(v.Tenant)
 	if v.User != nil && v.Tenant != nil {
 		v.Unread, _ = s.Store.UnreadCount(ctx, v.Tenant.ID, v.User.ID)
 		if v.Admin || v.Member != nil && v.Member.Approved() {

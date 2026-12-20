@@ -1,5 +1,6 @@
 {{define "content"}}
-<section class="card narrow stack">
+<section class="card narrow stack intro">
+{{if .Cover}}<div class="cover-hero intro-cover" aria-hidden="true"></div>{{else}}<div class="intro-mark">{{template "logo" 56}}</div>{{end}}
 <h1>Domofon wspólnoty {{.Tenant.Name}}</h1>
 <p>Miejsce na sprawy do zarządcy budynku{{if .Tenant.Address}} przy {{.Tenant.Address}}{{end}}. Zgłaszasz usterkę lub pytanie, zarządca dostaje e-mail, a jego odpowiedź widzisz tutaj razem z sąsiadami, których sprawa dotyczy.</p>
 <p>Dostęp mają tylko mieszkańcy i właściciele lokali: konto aktywuje administrator wspólnoty.</p>

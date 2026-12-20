@@ -19,6 +19,10 @@ type Tenant struct {
 	ReminderDays string
 	// EscalationEmail is where an approved escalation goes; empty means escalation cannot be sent.
 	EscalationEmail string
+	// CoverVersion names the current cover photo files; 0 means no photo.
+	CoverVersion int64
+	// Theme is the palette of the community as JSON (see package theme); empty means the default look.
+	Theme string
 }
 
 // Managers returns the manager addresses; the first one is the To: address.
@@ -45,10 +49,10 @@ func (t Tenant) AcceptsSender(addr string) bool {
 	return false
 }
 
-const tenantCols = `id, slug, name, address, manager_emails, allowed_sender_domains, send_delay, reminder_days, escalation_email`
+const tenantCols = `id, slug, name, address, manager_emails, allowed_sender_domains, send_delay, reminder_days, escalation_email, cover_version, theme`
 
 func tenantDest(t *Tenant) []any {
-	return []any{&t.ID, &t.Slug, &t.Name, &t.Address, &t.ManagerEmails, &t.AllowedSenderDomains, &t.SendDelay, &t.ReminderDays, &t.EscalationEmail}
+	return []any{&t.ID, &t.Slug, &t.Name, &t.Address, &t.ManagerEmails, &t.AllowedSenderDomains, &t.SendDelay, &t.ReminderDays, &t.EscalationEmail, &t.CoverVersion, &t.Theme}
 }
 
 func scanTenant(row interface{ Scan(...any) error }) (Tenant, error) {

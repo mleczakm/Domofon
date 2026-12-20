@@ -1,5 +1,6 @@
 {{define "head"}}<script src="/static/announcements.js" defer></script>{{end}}
 {{define "content"}}
+{{if .Cover}}<div class="cover-hero"><h2>{{.Tenant.Name}}</h2>{{with .Tenant.Address}}<span>{{.}}</span>{{end}}</div>{{end}}
 <div class="list-heading"><div><h1>Sprawy wspólnoty</h1><p class="muted">{{plural .Data.Counts.all "otwarta sprawa" "otwarte sprawy" "otwartych spraw"}} · {{plural .Data.Counts.waiting "czeka" "czekają" "czeka"}} na zarządcę</p></div><a class="btn primary" href="/{{.Tenant.Slug}}/sprawy/nowa">+ Nowa sprawa</a></div>
 {{$d := .Data}}{{$slug := .Tenant.Slug}}
 <form class="search" method="get" action="/{{$slug}}/" role="search"><input type="hidden" name="widok" value="{{.Data.Tab}}"><input type="hidden" name="kategoria" value="{{.Data.Category}}"><input type="hidden" name="sort" value="{{.Data.Sort}}"><label class="sr-only" for="q">Szukaj w sprawach</label><input id="q" type="search" name="q" value="{{.Data.Query}}" placeholder="Szukaj w sprawach"><button class="btn" type="submit">Szukaj</button></form>

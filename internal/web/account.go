@@ -18,11 +18,17 @@ import (
 )
 
 func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
-	s.page(w, r, "landing.html", "Domofon: sprawy wspólnoty do zarządcy", nil)
+	v := s.view(w, r, "Domofon: sprawy wspólnoty do zarządcy w jednym miejscu", nil)
+	v.Description = "Domofon to prosta aplikacja dla wspólnot mieszkaniowych: mieszkańcy zgłaszają usterki i pytania, zarządca odpowiada zwykłym e-mailem, a odpowiedź od razu widzą wszyscy zainteresowani."
+	v.Canonical, v.Index = strings.TrimSuffix(s.Cfg.BaseURL.String(), "/")+"/", true
+	s.render(w, r, http.StatusOK, "landing.html", v)
 }
 
 func (s *Server) privacy(w http.ResponseWriter, r *http.Request) {
-	s.page(w, r, "privacy.html", "Polityka prywatności", nil)
+	v := s.view(w, r, "Polityka prywatności · Domofon", nil)
+	v.Description = "Jakie dane przetwarza Domofon, w jakim celu i jak długo."
+	v.Canonical, v.Index = strings.TrimSuffix(s.Cfg.BaseURL.String(), "/")+"/polityka-prywatnosci", true
+	s.render(w, r, http.StatusOK, "privacy.html", v)
 }
 
 // tenantHome shows the issue list to members and an introduction to everyone else.

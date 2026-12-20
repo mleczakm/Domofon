@@ -5,7 +5,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate') return;
   event.respondWith(fetch(event.request).catch(() => new Response(
-    '<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Brak połączenia – Domofon</title><main><h1>Brak połączenia</h1><p>Sprawdź połączenie z internetem i odśwież stronę.</p></main></html>',
+    '<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Brak połączenia – Domofon</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:17px/1.5 system-ui,-apple-system,sans-serif;background:#f3f6f5;color:#0f1513;text-align:center;padding:24px}@media(prefers-color-scheme:dark){body{background:#0c1110;color:#eef2f1}}h1{font-size:26px;letter-spacing:-.02em;margin:16px 0 6px}img{width:72px;height:72px}</style><main><img src="/static/icon.svg" alt=""><h1>Brak połączenia</h1><p>Sprawdź połączenie z internetem i odśwież stronę.</p></main></html>',
     {status: 503, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}}
   )));
 });
@@ -17,7 +17,7 @@ self.addEventListener('push', event => {
   event.waitUntil(self.registration.showNotification(title, {
     body: d.body || 'Nowe powiadomienie w Domofonie',
     tag: d.tag || undefined,
-    icon: '/static/icon.svg',
+    icon: '/static/icon-192.png',
     data: { url: d.url || '/' },
   }));
 });

@@ -349,6 +349,20 @@ func (s *Store) BackupFiles(ctx context.Context, dir string) (int, error) {
 		keys = append(keys, k)
 	}
 	_ = rows.Close()
+	// cover photos of communities are files too
+	covers, err := s.DB.QueryContext(ctx, `SELECT id, cover_version FROM tenants WHERE cover_version > 0`)
+	if err != nil {
+		return 0, err
+	}
+	for covers.Next() {
+		var id, v int64
+		if err := covers.Scan(&id, &v); err != nil {
+			_ = covers.Close()
+			return 0, err
+		}
+		keys = append(keys, CoverKey(id, v, "large"), CoverKey(id, v, "small"))
+	}
+	_ = covers.Close()
 	n := 0
 	for _, k := range keys {
 		src, err := s.path(k)
