@@ -32,11 +32,13 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
   try {
     for (let i=0; i<100; i++) { try { if (server.exitCode !== null) throw Error('Serwer zakończył pracę'); const r=await fetch(url+'/healthz'); if(r.ok) break; } catch {} await new Promise(r=>setTimeout(r,100)); if(i===99) throw Error('Serwer nie uruchomił się'); }
     browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args:['--no-sandbox']});
+    const initial=await browser.newPage(); await login(initial,'jan@example.com');
+    const janState=await initial.context().storageState(); await initial.close();
     for (const width of [320,390,768,1280]) {
-      const page = await browser.newPage({viewport:{width,height:844}, colorScheme:width===768?'dark':'light'});
+      const page = await browser.newPage({viewport:{width,height:844}, colorScheme:width===768?'dark':'light', storageState:janState});
       await page.goto(url); await noOverflow(page);
       assert.equal(await page.locator('input[name=_gotcha]').count(),1);
-      await login(page,'jan@example.com'); await page.goto(url+'/slowackiego2/'); await noOverflow(page);
+      await page.goto(url+'/slowackiego2/'); await noOverflow(page);
       if(width===390) assert.ok(await page.locator('.issue .title').first().evaluate(e=>e.getBoundingClientRect().top)<422);
       await page.locator('input[name=q]').fill('brama'); await page.getByRole('button',{name:'Szukaj'}).click();
       assert.match(await page.locator('.issue').first().innerText(),/brama/i);
@@ -53,8 +55,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await prototype.getByRole('button',{name:'Ponów próbę'}).click();
     assert.match(await prototype.locator('#message').innerText(),/Dodano: 0.*Konflikty: 1/);
     await prototype.close();
-    const keyboard=await browser.newPage({viewport:{width:1280,height:844},colorScheme:'dark'});
-    await login(keyboard,'jan@example.com'); await keyboard.goto(url+'/slowackiego2/');
+    const keyboard=await browser.newPage({viewport:{width:1280,height:844},colorScheme:'dark',storageState:janState}); await keyboard.goto(url+'/slowackiego2/');
     const menu=keyboard.locator('.account-menu summary'); await menu.focus(); await keyboard.keyboard.press('Enter');
     assert.equal(await keyboard.locator('.account-menu').evaluate(e=>e.open),true);
     await keyboard.keyboard.press('Escape'); assert.equal(await keyboard.locator('.account-menu').evaluate(e=>e.open),false);
@@ -68,9 +69,9 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.equal(await admin.getByRole('button',{name:'Dodaj komentarz'}).count(),1);
     assert.equal(await admin.locator('[data-delay]').isHidden(),true);
     await admin.close();
-    const jan = await browser.newPage();
+    const jan = await browser.newPage({storageState:janState});
     const piotr = await browser.newPage();
-    await login(jan, 'jan@example.com'); await login(piotr, 'piotr@example.com');
+    await login(piotr, 'piotr@example.com');
     await jan.goto(url+'/slowackiego2/sprawy/3'); assert.ok(await jan.getByRole('heading',{name:/Rozliczenie wody/}).isVisible());
     const privateResponse = await piotr.goto(url+'/slowackiego2/sprawy/3'); assert.equal(privateResponse.status(),404);
     await jan.goto(url+'/slowackiego2/sprawy/4');
@@ -87,6 +88,14 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     assert.ok(await jan.getByRole('heading',{name:/Testowa lampa na klatce/}).isVisible());
     assert.ok(await jan.getByText('Zaplanowana',{exact:false}).first().isVisible());
     await jan.close(); await piotr.close();
+    const live=await browser.newPage({viewport:{width:390,height:844},storageState:janState});
+    await live.addInitScript(() => { window.EventSource = class { constructor() { window.fakeStream=this; this.handlers={}; } addEventListener(name, fn) { this.handlers[name]=fn; } emit(name, data) { this.handlers[name]({data:JSON.stringify(data)}); } }; });
+    await live.goto(url+'/slowackiego2/sprawy/1');
+    const editor=live.locator('textarea[name=body]'); await editor.fill('Niedokończona wiadomość testowa'); await editor.focus();
+    await live.evaluate(()=>window.fakeStream.emit('issue',{number:1}));
+    assert.equal(await editor.inputValue(),'Niedokończona wiadomość testowa');
+    assert.equal(await editor.evaluate(e=>document.activeElement===e),true);
+    assert.ok(await live.getByText('W sprawie są nowe zmiany.',{exact:false}).isVisible()); await live.close();
     const pending=await browser.newPage(); await login(pending,'ewa@example.com'); await pending.goto(url+'/slowackiego2/oczekiwanie');
     assert.ok(await pending.getByText('Twoje zgłoszenie czeka na akceptację',{exact:false}).isVisible()); await pending.close();
     const nojs=await browser.newPage({javaScriptEnabled:false,viewport:{width:390,height:844}});

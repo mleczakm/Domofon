@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="row"><h1>Dziennik poczty</h1><a href="/{{.Tenant.Slug}}/admin" style="margin-left:auto">← Panel administratora</a></div>
 <div class="tablebox"><table class="t"><thead><tr><th scope="col" style="width:16%">Kiedy</th><th scope="col" style="width:26%">Do</th><th scope="col" style="width:38%">Temat</th><th scope="col" style="width:20%">Stan</th></tr></thead><tbody>
-{{range .Data}}<tr><td>{{human .CreatedAt}}</td><td>{{.To}}</td><td>{{.Subject}}</td><td>{{if eq .Status "sent"}}<span class="pill closed">wysłany</span>{{else if eq .Status "pending"}}<span class="pill waiting">w kolejce ({{.Attempts}})</span>{{else}}<span class="pill">nie wysłany</span>{{end}}{{if .LastError}}<br><span class="muted">{{excerpt .LastError 80}}</span>{{end}}</td></tr>
+{{range .Data}}<tr><td>{{human .CreatedAt}}</td><td>{{.To}}</td><td>{{.Subject}}</td><td>{{if eq .Status "sent"}}<span class="pill closed">oznaczony jako wysłany</span>{{else if eq .Status "pending"}}<span class="pill waiting">{{if gt .Attempts 0}}ponawianie{{else}}w kolejce{{end}} · próby: {{.Attempts}}</span>{{else if eq .Status "failed"}}<span class="pill">błąd wysyłki</span>{{else if eq .Status "cancelled"}}<span class="pill">anulowany</span>{{else if eq .Status "simulated"}}<span class="pill">symulacja, bez wysyłki</span>{{else}}<span class="pill">stan niepotwierdzony</span>{{end}}{{if .LastError}}<br><span class="muted">{{excerpt .LastError 80}}</span>{{end}}</td></tr>
 {{else}}<tr><td>Brak wysłanych wiadomości.</td><td><br></td><td><br></td><td><br></td></tr>{{end}}
 </tbody></table></div>
 {{end}}
