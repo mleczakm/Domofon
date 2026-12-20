@@ -56,7 +56,7 @@ func TestMetricsKnownDataset(t *testing.T) {
 		t.Fatal(code)
 	}
 	m := out.Metrics
-	if m.Issues != 7 || m.Excluded.Private != 1 || m.Excluded.NotDelivered != 1 {
+	if m.Issues != 7 || m.Excluded.NotDelivered != 1 {
 		t.Fatalf("scope: %+v", m)
 	}
 	if m.FirstReply.N != 5 || m.FirstReply.Denominator != 6 || m.FirstReply.MedianHours == nil || *m.FirstReply.MedianHours != 6 {
@@ -84,6 +84,13 @@ func TestMetricsKnownDataset(t *testing.T) {
 	}
 	if code := tw.admin.getJSON("/dom/admin/statystyki?from=zle", &struct{}{}); code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad from: %d", code)
+	}
+	// nothing in the answer says that private issues exist, and a hidden group shows no size
+	if code, raw := tw.admin.get("/dom/admin/statystyki"); code != http.StatusOK || strings.Contains(raw, "private") || strings.Contains(raw, "prywatn") {
+		t.Fatalf("raw answer mentions private issues: %d %s", code, raw)
+	}
+	if m.Categories[1].Issues != 0 {
+		t.Fatalf("the size of a hidden group is shown: %+v", m.Categories[1])
 	}
 	code, csv := tw.admin.get("/dom/admin/statystyki?format=csv")
 	if code != http.StatusOK || !strings.Contains(csv, "pierwsza_odpowiedz,5,6,6.0") || strings.Contains(csv, "Sprawa numer") || strings.Contains(csv, "Prywatna") {

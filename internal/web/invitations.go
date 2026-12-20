@@ -1,11 +1,14 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -238,6 +241,20 @@ type memberImpactJSON struct {
 	Status       string `json:"status"`
 }
 
+// impactToken identifies the exact people a tenant change would affect.
+func impactToken(unit string, im store.TenantChangeImpact) string {
+	var ids []string
+	for _, m := range im.Leaving {
+		ids = append(ids, "l"+strconv.FormatInt(m.ID, 10)+m.Status+m.Role)
+	}
+	for _, m := range im.Staying {
+		ids = append(ids, "s"+strconv.FormatInt(m.ID, 10)+m.Status+m.Role)
+	}
+	sort.Strings(ids)
+	sum := sha256.Sum256([]byte(unit + "\x00" + strings.Join(ids, ",")))
+	return hex.EncodeToString(sum[:8])
+}
+
 // changeTenant ends the access of the residents of a flat whose tenant moved out; owners stay.
 func (s *Server) changeTenant(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -273,7 +290,11 @@ func (s *Server) changeTenant(w http.ResponseWriter, r *http.Request) {
 		}
 		return out
 	}
-	if r.PostFormValue("confirm") != "1" {
+	// the confirmation is bound to the list the administrator saw: if people joined or left the flat since,
+	// the preview must be seen again
+	token := impactToken(unit, im)
+	if r.PostFormValue("confirm") != "1" || r.PostFormValue("token") != token {
+		changed := r.PostFormValue("confirm") == "1"
 		cons := []string{}
 		if len(im.Leaving) > 0 {
 			cons = append(cons, fmt.Sprintf("Dostęp straci %s (rola: najemca). Ich dotychczasowe sprawy i wypowiedzi zostają w historii.", plural(len(im.Leaving), "osoba", "osoby", "osób")))
@@ -286,7 +307,12 @@ func (s *Server) changeTenant(w http.ResponseWriter, r *http.Request) {
 		if inviteEmail != "" {
 			cons = append(cons, "Nowy najemca dostanie zaproszenie na podany adres.")
 		}
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "confirm_required", "unit": unit, "leaving": view(im.Leaving), "staying": view(im.Staying), "consequences": cons})
+		code := "confirm_required"
+		if changed {
+			code = "preview_changed"
+			cons = append([]string{"Lista osób w tym lokalu zmieniła się od podglądu. Sprawdź ją jeszcze raz i potwierdź."}, cons...)
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": code, "token": token, "unit": unit, "leaving": view(im.Leaving), "staying": view(im.Staying), "consequences": cons})
 		return
 	}
 	if err := s.Store.ApplyTenantChange(ctx, t.ID, im, *u); err != nil {

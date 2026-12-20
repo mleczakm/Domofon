@@ -32,18 +32,15 @@ var decisionLabels = map[string]string{
 	"make_admin": "nadać uprawnienia administratora", "revoke_admin": "odebrać uprawnienia administratora", "change_member": "zmienić dane",
 }
 
-// consequences says in plain words what the decision changes. It uses numbers only, never private text.
+// consequences says in plain words what the decision changes. It uses numbers only, never private text and never a count of private issues.
 func consequences(decision string, im store.Impact, m store.Membership, newUnit, newRole string) []string {
 	var out []string
 	switch decision {
 	case "block", "reject":
 		out = append(out, "Ta osoba straci dostęp do Domofonu tej wspólnoty; jej otwarte strony przestaną odbierać zmiany.")
-		if im.OwnIssues > 0 {
-			line := fmt.Sprintf("Jej sprawy (%d) zostają widoczne dla sąsiadów", im.OwnIssues)
-			if im.OwnPrivate > 0 {
-				line += fmt.Sprintf("; prywatne (%d) przestaną być dla kogokolwiek widoczne w Domofonie", im.OwnPrivate)
-			}
-			out = append(out, line+".")
+		// only public issues are counted: an administrator must not learn how many private ones a person has
+		if open := im.OwnIssues - im.OwnPrivate; open > 0 {
+			out = append(out, fmt.Sprintf("Jej sprawy widoczne dla sąsiadów (%d) zostają widoczne.", open))
 		}
 		if im.ScheduledOwn > 0 {
 			out = append(out, fmt.Sprintf("Zaplanowane wiadomości do zarządcy (%d) nadal wyjdą o wyznaczonej porze. Wycofaj je w sprawie, jeśli mają nie wyjść.", im.ScheduledOwn))
@@ -62,9 +59,7 @@ func consequences(decision string, im store.Impact, m store.Membership, newUnit,
 		}
 	case "unblock":
 		out = append(out, "Ta osoba odzyska pełny dostęp do wspólnoty i do swoich spraw.")
-		if im.OwnIssues > 0 {
-			out = append(out, fmt.Sprintf("Znów zobaczy swoje sprawy (%d, w tym prywatnych %d).", im.OwnIssues, im.OwnPrivate))
-		}
+		out = append(out, "Znów zobaczy swoje sprawy.")
 		out = append(out, "Jej głosy znów będą liczone w niewysłanych wiadomościach.")
 	case "revoke_admin":
 		out = append(out, "Ta osoba nie będzie mogła akceptować mieszkańców, zmieniać ustawień ani przypisywać listów od zarządcy. Zostanie zwykłym mieszkańcem.")

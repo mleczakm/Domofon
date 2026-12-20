@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strconv"
 	"strings"
@@ -75,11 +76,12 @@ type Waiting struct {
 	Days  int       // working days of silence
 }
 
-// waitingSince is the start of the current waiting period of issues: the later of the last sent message and
-// the last move to "waiting" (reopening starts a new period).
-const waitingSince = `MAX(
-	COALESCE((SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' ORDER BY e.id DESC LIMIT 1), i.created_at),
-	COALESCE((SELECT MAX(x.created_at) FROM issue_transitions x WHERE x.issue_id = i.id AND x.to_status = 'waiting'), i.created_at))`
+// waitingSince is the start of the current waiting period of issues: the later of the last message whose
+// delivery to the manager is confirmed (not simulated, not of unknown outcome) and the last move to
+// "waiting" (reopening starts a new period). It is NULL while no delivery is confirmed: silence is not
+// counted from a message that may never have left the server.
+const waitingSince = `(SELECT CASE WHEN c.at IS NULL THEN NULL ELSE MAX(c.at, COALESCE((SELECT MAX(x.created_at) FROM issue_transitions x WHERE x.issue_id = i.id AND x.to_status = 'waiting'), c.at)) END
+	FROM (SELECT (SELECT e.sent_at FROM entries e WHERE e.issue_id = i.id AND e.kind = 'to_manager' AND e.state = 'sent' AND e.delivery NOT IN ('simulated', 'unknown') ORDER BY e.id DESC LIMIT 1) AS at) c)`
 
 // WaitingIssues lists the issues of a community that wait for the manager, with their working days of silence.
 func (s *Store) WaitingIssues(ctx context.Context, tenantID int64, now time.Time) ([]Waiting, error) {
@@ -94,12 +96,15 @@ func (s *Store) WaitingIssues(ctx context.Context, tenantID int64, now time.Time
 	var list []row
 	for rows.Next() {
 		var r row
-		var at string
+		var at sql.NullString
 		if err := rows.Scan(&r.id, &at); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		r.since = ParseTime(at)
+		if !at.Valid {
+			continue // no confirmed delivery: nothing to wait for yet
+		}
+		r.since = ParseTime(at.String)
 		list = append(list, r)
 	}
 	_ = rows.Close()
@@ -122,12 +127,15 @@ func (s *Store) WaitingOf(ctx context.Context, tenantID int64, issue Issue, now 
 	if issue.Status != "waiting" {
 		return Waiting{}, false, nil
 	}
-	var at string
+	var at sql.NullString
 	err := s.DB.QueryRowContext(ctx, `SELECT `+waitingSince+` FROM issues i WHERE i.id = ? AND i.tenant_id = ?`, issue.ID, tenantID).Scan(&at)
 	if err != nil {
 		return Waiting{}, false, notFound(err)
 	}
-	since := ParseTime(at)
+	if !at.Valid {
+		return Waiting{}, false, nil
+	}
+	since := ParseTime(at.String)
 	return Waiting{Issue: issue, Since: since, Days: workday.Elapsed(since, now)}, true, nil
 }
 

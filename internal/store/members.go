@@ -103,10 +103,14 @@ type MailQueue struct {
 	Scheduled, Queued, Retrying, Failed, Unsure int
 	OldestPendingAt                             time.Time
 	Items                                       []QueueItem // queued, retrying and failed, oldest first
+	// Hidden counts the items left out because they belong to somebody else's private issue; only the author
+	// can see and handle those. The number says nothing about which issue they are.
+	Hidden int
 }
 
-// Queue summarises the delivery of messages to the manager. Titles of private issues are masked.
-func (s *Store) Queue(ctx context.Context, tenantID int64) (MailQueue, error) {
+// Queue summarises the delivery of messages to the manager for a viewer. The counters cover every message;
+// the list leaves out messages of private issues of other people (Hidden says how many).
+func (s *Store) Queue(ctx context.Context, tenantID, viewer int64) (MailQueue, error) {
 	var q MailQueue
 	rows, err := s.DB.QueryContext(ctx, `SELECT state, COUNT(*) FROM entries WHERE tenant_id = ? AND kind = 'to_manager' AND state IN ('scheduled', 'queued', 'retrying', 'failed') GROUP BY state`, tenantID)
 	if err != nil {
@@ -139,19 +143,19 @@ func (s *Store) Queue(ctx context.Context, tenantID int64) (MailQueue, error) {
 		return q, err
 	}
 	q.OldestPendingAt = nullTime(oldest)
-	items, err := s.DB.QueryContext(ctx, `SELECT e.id, i.number, i.title, i.visibility FROM entries e JOIN issues i ON i.id = e.issue_id
+	items, err := s.DB.QueryContext(ctx, `SELECT e.id, i.number, i.title, i.visibility, i.author_id FROM entries e JOIN issues i ON i.id = e.issue_id
 		WHERE e.tenant_id = ? AND e.kind = 'to_manager' AND e.state IN ('queued', 'retrying', 'failed') ORDER BY COALESCE(e.released_at, e.created_at), e.id LIMIT 100`, tenantID)
 	if err != nil {
 		return q, err
 	}
 	type ref struct {
-		id, number int64
-		title, vis string
+		id, number, author int64
+		title, vis         string
 	}
 	var refs []ref
 	for items.Next() {
 		var r ref
-		if err := items.Scan(&r.id, &r.number, &r.title, &r.vis); err != nil {
+		if err := items.Scan(&r.id, &r.number, &r.title, &r.vis, &r.author); err != nil {
 			items.Close()
 			return q, err
 		}
@@ -159,6 +163,10 @@ func (s *Store) Queue(ctx context.Context, tenantID int64) (MailQueue, error) {
 	}
 	items.Close()
 	for _, r := range refs {
+		if r.vis == "private" && r.author != viewer {
+			q.Hidden++
+			continue
+		}
 		en, err := s.entry(ctx, r.id)
 		if err != nil {
 			return q, err
