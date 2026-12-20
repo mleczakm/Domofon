@@ -177,8 +177,9 @@ func TestMigrationKeepsHistoryAndMapsDelivery(t *testing.T) {
 func TestEmptyDatabaseMigrates(t *testing.T) {
 	st := open(t)
 	var n int
-	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != 2 {
-		t.Fatalf("migrations applied: %d %v", n, err)
+	files, _ := migrations.ReadDir("migrations")
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil || n != len(files) {
+		t.Fatalf("migrations applied: %d of %d, %v", n, len(files), err)
 	}
 	if rows, err := st.DB.Query(`PRAGMA foreign_key_check`); err != nil {
 		t.Fatal(err)

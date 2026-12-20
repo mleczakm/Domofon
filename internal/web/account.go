@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
@@ -219,18 +220,23 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		u, err := s.Store.CreateUser(ctx, store.User{Email: d.Email, FirstName: d.FirstName, LastName: d.LastName, PasswordHash: hash})
-		if err != nil {
+		u := store.User{Email: d.Email, FirstName: d.FirstName, LastName: d.LastName, PasswordHash: hash}
+		token := auth.RandomToken(32)
+		// account, membership, link and the mail with it are saved together: no account without a way to confirm it
+		_, err = s.Store.RegisterAccount(ctx, store.Registration{
+			User: u, TenantID: t.ID, Unit: d.Unit, Role: d.Role,
+			TokenHash: auth.HashToken(token), TokenTTL: verifyTTL, Mail: s.verificationMail(t, u, token),
+		})
+		switch {
+		case errors.Is(err, store.ErrEmailTaken): // somebody registered the same address a moment ago
+			if again, err := s.Store.UserByEmail(ctx, d.Email); err == nil {
+				s.mailExistingAccount(ctx, t, again)
+			}
+		case err != nil:
 			s.fail(w, r, err)
 			return
-		}
-		if _, err := s.Store.CreateMembership(ctx, t.ID, u.ID, d.Unit, d.Role); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if err := s.sendVerification(ctx, t, u); err != nil {
-			s.fail(w, r, err)
-			return
+		default:
+			s.wakeSender()
 		}
 	default:
 		s.fail(w, r, err)
@@ -243,18 +249,32 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
-func (s *Server) sendVerification(ctx context.Context, t *store.Tenant, u store.User) error {
-	token := auth.RandomToken(32)
-	if err := s.Store.CreateToken(ctx, auth.HashToken(token), u.ID, "verify", t.ID, 24*time.Hour); err != nil {
-		return err
-	}
+// verifyTTL is how long the e-mail confirmation link works.
+const verifyTTL = 24 * time.Hour
+
+// verificationMail is the message with the link that confirms the address.
+func (s *Server) verificationMail(t *store.Tenant, u store.User, token string) store.OutMail {
 	link := s.Cfg.BaseURL.String() + "/potwierdz/" + token
 	body := fmt.Sprintf("Dzień dobry %s,\n\nktoś (miejmy nadzieję, że Ty) założył konto w Domofonie wspólnoty %s.\n"+
 		"Potwierdź adres e-mail, klikając link (ważny 24 godziny):\n\n%s\n\n"+
 		"Po potwierdzeniu administrator wspólnoty sprawdzi zgłoszenie i aktywuje konto.\n"+
 		"Jeśli to nie Ty, zignoruj tę wiadomość.\n\n-- \nDomofon %s\n%s/%s/\n",
 		u.FirstName, t.Name, link, t.Name, s.Cfg.BaseURL, t.Slug)
-	return s.enqueueSystem(ctx, t.ID, u.Email, "Potwierdź adres e-mail – Domofon "+t.Name, body)
+	return store.OutMail{TenantID: t.ID, To: u.Email, Subject: "Potwierdź adres e-mail – Domofon " + t.Name, Body: body,
+		Kind: "system", Priority: store.PrioAccount, FromName: s.Cfg.MailFromName, MessageID: s.Addr.GenericMessageID("n", auth.RandomToken(12))}
+}
+
+// sendVerification stores a new link and queues the mail with it.
+func (s *Server) sendVerification(ctx context.Context, t *store.Tenant, u store.User) error {
+	token := auth.RandomToken(32)
+	if err := s.Store.CreateToken(ctx, auth.HashToken(token), u.ID, "verify", t.ID, verifyTTL); err != nil {
+		return err
+	}
+	if err := s.Store.Enqueue(ctx, s.verificationMail(t, u, token)); err != nil {
+		return err
+	}
+	s.wakeSender()
+	return nil
 }
 
 func (s *Server) mailExistingAccount(ctx context.Context, t *store.Tenant, u store.User) {
@@ -273,7 +293,8 @@ func (s *Server) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.render(w, r, http.StatusGone, "message.html", s.view(w, r, "Link wygasł", message{
 			Heading: "Ten link już nie działa",
-			Text:    "Link był już użyty albo minęły 24 godziny. Jeśli konto nie jest jeszcze potwierdzone, zarejestruj się ponownie.",
+			Text:    "Link był już użyty albo minęły 24 godziny. Jeśli adres nie jest jeszcze potwierdzony, możesz poprosić o nowy link – nie trzeba zakładać konta od nowa ani zmieniać hasła.",
+			Resend:  true,
 		}))
 		return
 	}
@@ -301,23 +322,6 @@ func (s *Server) verifyEmail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.Redirect(w, r, "/konto", http.StatusSeeOther)
-}
-
-func (s *Server) pending(w http.ResponseWriter, r *http.Request) {
-	t, u, m := tenantFrom(r.Context()), userFrom(r.Context()), memberFrom(r.Context())
-	if u == nil {
-		http.Redirect(w, r, "/logowanie?dalej=/"+t.Slug+"/oczekiwanie", http.StatusSeeOther)
-		return
-	}
-	if m == nil {
-		http.Redirect(w, r, "/"+t.Slug+"/rejestracja", http.StatusSeeOther)
-		return
-	}
-	if m.Approved() {
-		http.Redirect(w, r, "/"+t.Slug+"/", http.StatusSeeOther)
-		return
-	}
-	s.page(w, r, "pending.html", "Czekasz na akceptację", nil)
 }
 
 func (s *Server) resetRequestForm(w http.ResponseWriter, r *http.Request) {

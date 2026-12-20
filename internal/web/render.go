@@ -235,4 +235,5 @@ type message struct {
 	Text     string
 	LinkURL  string
 	LinkText string
+	Resend   bool // offer "send a new confirmation link": a form posting `email` to /weryfikacja/ponow
 }

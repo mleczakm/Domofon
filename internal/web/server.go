@@ -76,7 +76,7 @@ func (s *Server) MailSent(t time.Time) { s.lastMail.Store(t.Unix()) }
 
 // reserved slugs cannot be community names because they are routes or files.
 var reserved = map[string]bool{
-	"static": true, "healthz": true, "hooks": true, "logowanie": true, "wyloguj": true, "konto": true,
+	"static": true, "healthz": true, "hooks": true, "logowanie": true, "weryfikacja": true, "wyloguj": true, "konto": true,
 	"potwierdz": true, "haslo": true, "admin": true, "api": true, "sw.js": true, "manifest.webmanifest": true,
 	"favicon.ico": true, "robots.txt": true, "polityka-prywatnosci": true, "regulamin": true,
 }
@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	r.Get("/konto/haslo", s.passwordForm)
 	r.Post("/konto/haslo", s.changePassword)
 	r.Get("/potwierdz/{token}", s.verifyEmail)
+	r.Post("/weryfikacja/ponow", s.resendByEmail)
 	r.Get("/haslo", s.resetRequestForm)
 	r.Post("/haslo", s.resetRequest)
 	r.Get("/haslo/{token}", s.resetForm)
@@ -129,6 +130,9 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/rejestracja", s.registerForm)
 		r.Post("/rejestracja", s.register)
 		r.Get("/oczekiwanie", s.pending)
+		r.Post("/oczekiwanie/popraw", s.correctMembership)
+		r.Post("/oczekiwanie/kontakt", s.contactAdmins)
+		r.Post("/weryfikacja/ponow", s.resendOwn)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireMember)
 			r.Get("/sprawy/nowa", s.newIssueForm)

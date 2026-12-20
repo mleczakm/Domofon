@@ -3,11 +3,15 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mleczakm/domofon/internal/store"
 )
@@ -241,4 +245,250 @@ func entriesOf(t *testing.T, e *env, tw town, issue int64, kind string) []store.
 		}
 	}
 	return out
+}
+
+// --- B08 ------------------------------------------------------------------------------------------
+
+func (e *env) registerOnly(slug, email, unit string) *browser {
+	e.t.Helper()
+	b := e.browser()
+	code, body := b.post("/"+slug+"/rejestracja", url.Values{
+		"email": {email}, "first_name": {"Ewa"}, "last_name": {"Nowak"}, "unit": {unit}, "role": {"owner"},
+		"password": {"bardzo-dlugie-haslo"}, "consent": {"1"},
+	})
+	if code != http.StatusOK || !strings.Contains(body, "Sprawdź skrzynkę") {
+		e.t.Fatalf("register: %d %s", code, body)
+	}
+	return b
+}
+
+// mailsTo returns the pending mail to an address, newest last.
+func (e *env) mailsTo(to string) []store.OutMail {
+	var out []store.OutMail
+	for _, m := range e.outbox() {
+		if m.To == to {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func TestResendVerificationDoesNotRevealAccountsAndIsLimited(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzad@example.com", "", "admin@dom.example.com")
+	e.registerOnly("dom", "ewa@example.com", "30")
+	reply := func(email string) string {
+		t.Helper()
+		e.srv.limiter = newLimiter()
+		code, body := e.browser().post("/weryfikacja/ponow", url.Values{"email": {email}})
+		if code != http.StatusOK || !strings.Contains(body, "Sprawdź skrzynkę") {
+			t.Fatalf("resend %s: %d", email, code)
+		}
+		return strings.ReplaceAll(body, email, "ADRES")
+	}
+	janMails := len(e.mailsTo(tw.email("jan")))
+	// the same words for a waiting account, an unknown address and a verified one
+	known := reply("ewa@example.com")
+	unknown := reply("nikt@example.com")
+	verified := reply(tw.email("jan")) // jan is already confirmed
+	if known != unknown || known != verified {
+		t.Fatal("the answer differs between an existing and an unknown account")
+	}
+	if n := len(e.mailsTo("ewa@example.com")); n != 2 { // registration + the new link
+		t.Fatalf("mails to the waiting account: %d", n)
+	}
+	if n := len(e.mailsTo("nikt@example.com")); n != 0 {
+		t.Fatal("mail to an unknown address")
+	}
+	if n := len(e.mailsTo(tw.email("jan"))); n != janMails {
+		t.Fatalf("a verified account got mail: %d -> %d", janMails, n)
+	}
+	// the limit: three links per hour; the fourth request gets the same words and no mail
+	reply("ewa@example.com")
+	reply("ewa@example.com")
+	reply("ewa@example.com")
+	if n := len(e.mailsTo("ewa@example.com")); n != 4 { // registration + 3 links
+		t.Fatalf("after the limit: %d mails", n)
+	}
+	// an hour later it works again
+	e.advance(61 * time.Minute)
+	reply("ewa@example.com")
+	if n := len(e.mailsTo("ewa@example.com")); n != 5 {
+		t.Fatalf("after the window: %d mails", n)
+	}
+}
+
+func TestExpiredLinkLetsTheUserFinishWithoutPasswordReset(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzad@example.com", "", "admin@dom.example.com")
+	b := e.registerOnly("dom", "ewa@example.com", "30")
+	old := linkRe.FindStringSubmatch(e.lastMailTo("ewa@example.com").Body)[1]
+	e.advance(25 * time.Hour)
+	if code, body := e.browser().get(old); code != http.StatusGone || !strings.Contains(body, "nie działa") {
+		t.Fatalf("expired link: %d", code)
+	}
+	e.srv.limiter = newLimiter()
+	if code, _ := e.browser().post("/weryfikacja/ponow", url.Values{"email": {"ewa@example.com"}}); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	ms := e.mailsTo("ewa@example.com")
+	fresh := linkRe.FindStringSubmatch(ms[len(ms)-1].Body)
+	if fresh == nil || fresh[1] == old {
+		t.Fatal("no new link")
+	}
+	if code, body := b.get(fresh[1]); code != http.StatusOK || !strings.Contains(body, "czeka na akceptację") {
+		t.Fatalf("new link: %d", code)
+	}
+	// she can sign in with the password she chose, and the administrators hear about her only now
+	if u, err := e.st.UserByEmail(context.Background(), "ewa@example.com"); err != nil || !u.Verified() {
+		t.Fatalf("not verified: %+v %v", u, err)
+	}
+	found := false
+	for _, m := range e.mailsTo("admin@dom.example.com") {
+		found = found || strings.Contains(m.Subject, "Nowe konto do akceptacji")
+	}
+	if !found {
+		t.Fatal("administrators were not told about the confirmed account")
+	}
+	_ = tw
+}
+
+func TestRegistrationIsAllOrNothing(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzad@example.com", "", "admin@dom.example.com")
+	ctx := context.Background()
+	// a failure while saving the membership leaves no account behind
+	_, err := e.st.RegisterAccount(ctx, store.Registration{
+		User: store.User{Email: "polowa@example.com", FirstName: "P", LastName: "P", PasswordHash: "x"}, TenantID: tw.tenant.ID,
+		Unit: "5", Role: "nie-ma-takiej", TokenHash: "h1", TokenTTL: time.Hour,
+		Mail: store.OutMail{TenantID: tw.tenant.ID, To: "polowa@example.com", Subject: "s", Body: "b", MessageID: "<a@x>"},
+	})
+	if err == nil {
+		t.Fatal("registration with an invalid role succeeded")
+	}
+	if _, err := e.st.UserByEmail(ctx, "polowa@example.com"); err == nil {
+		t.Fatal("an account was left behind")
+	}
+	if n := len(e.mailsTo("polowa@example.com")); n != 0 {
+		t.Fatal("a mail was left behind")
+	}
+	// success: account, membership, token and mail exist together
+	if _, err := e.st.RegisterAccount(ctx, store.Registration{
+		User: store.User{Email: "caly@example.com", FirstName: "C", LastName: "C", PasswordHash: "x"}, TenantID: tw.tenant.ID,
+		Unit: "5", Role: "owner", TokenHash: "h2", TokenTTL: time.Hour,
+		Mail: store.OutMail{TenantID: tw.tenant.ID, To: "caly@example.com", Subject: "s", Body: "b", MessageID: "<b@x>"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := e.st.UserByEmail(ctx, "caly@example.com")
+	if _, err := e.st.Membership(ctx, tw.tenant.ID, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.mailsTo("caly@example.com")); n != 1 {
+		t.Fatalf("mails: %d", n)
+	}
+	if uid, _, err := e.st.UseToken(ctx, "h2", "verify"); err != nil || uid != u.ID {
+		t.Fatalf("token: %d %v", uid, err)
+	}
+	// the same address a second time
+	_, err = e.st.RegisterAccount(ctx, store.Registration{
+		User: store.User{Email: "CALY@example.com", FirstName: "C", LastName: "C", PasswordHash: "x"}, TenantID: tw.tenant.ID,
+		Unit: "6", Role: "owner", TokenHash: "h3", TokenTTL: time.Hour, Mail: store.OutMail{To: "caly@example.com", Subject: "s", Body: "b", MessageID: "<c@x>"},
+	})
+	if !errors.Is(err, store.ErrEmailTaken) {
+		t.Fatalf("duplicate: %v", err)
+	}
+}
+
+func TestRejectedMemberCorrectsDataAndBlockStaysEffective(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzad@example.com", "", "admin@dom.example.com")
+	ctx := context.Background()
+	ewa := e.registerAndVerify("dom", "ewa@example.com", "Ewa", "Nowak", "99")
+	u, _ := e.st.UserByEmail(ctx, "ewa@example.com")
+	m, _ := e.st.Membership(ctx, tw.tenant.ID, u.ID)
+	post := func(b *browser, path string, f url.Values) int { c, _ := b.post(path, f); return c }
+	if c, _ := tw.admin.post(fmt.Sprintf("/dom/admin/czlonkowie/%d", m.ID), url.Values{"decision": {"reject"}, "reason": {"Nie ma takiego lokalu"}}); c != http.StatusOK {
+		t.Fatal(c)
+	}
+	if got, _ := e.st.Membership(ctx, tw.tenant.ID, u.ID); got.Status != "rejected" || got.RejectReason == "" {
+		t.Fatalf("not rejected: %+v", got)
+	}
+	// invalid correction: nothing changes, the typed values come back
+	if c := post(ewa, "/dom/oczekiwanie/popraw", url.Values{"unit": {""}, "role": {"owner"}}); c != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid correction: %d", c)
+	}
+	if got, _ := e.st.Membership(ctx, tw.tenant.ID, u.ID); got.Status != "rejected" {
+		t.Fatal("an invalid correction changed the status")
+	}
+	before := len(e.mailsTo("admin@dom.example.com"))
+	if c := post(ewa, "/dom/oczekiwanie/popraw", url.Values{"unit": {"14"}, "role": {"resident"}}); c != http.StatusOK {
+		t.Fatalf("correction: %d", c)
+	}
+	got, _ := e.st.Membership(ctx, tw.tenant.ID, u.ID)
+	if got.Status != "pending" || got.Unit != "14" || got.Role != "resident" || got.RejectReason != "" {
+		t.Fatalf("after correction: %+v", got)
+	}
+	if len(e.mailsTo("admin@dom.example.com")) != before+1 {
+		t.Fatal("administrators were not told about the corrected request")
+	}
+	// the administrator blocks: the person cannot go back to pending by correcting the data
+	tw.admin.post(fmt.Sprintf("/dom/admin/czlonkowie/%d", m.ID), url.Values{"decision": {"block"}, "confirm": {"1"}})
+	if got, _ := e.st.Membership(ctx, tw.tenant.ID, u.ID); got.Status != "blocked" {
+		t.Fatalf("not blocked: %+v", got)
+	}
+	if c := post(ewa, "/dom/oczekiwanie/popraw", url.Values{"unit": {"15"}, "role": {"owner"}}); c != http.StatusForbidden {
+		t.Fatalf("blocked correction: %d", c)
+	}
+	if got, _ := e.st.Membership(ctx, tw.tenant.ID, u.ID); got.Status != "blocked" || got.Unit != "14" {
+		t.Fatalf("the block was lifted or the data changed: %+v", got)
+	}
+	// a blocked person can still write to the administrators, three times a day
+	for i := 0; i < 3; i++ {
+		if c := post(ewa, "/dom/oczekiwanie/kontakt", url.Values{"message": {"Proszę o ponowne rozpatrzenie."}}); c != http.StatusOK {
+			t.Fatalf("contact: %d", c)
+		}
+	}
+	n := 0
+	for _, m := range e.mailsTo("admin@dom.example.com") {
+		if strings.Contains(m.Subject, "Wiadomość od mieszkańca") {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Fatalf("messages to the administrator: %d", n)
+	}
+	post(ewa, "/dom/oczekiwanie/kontakt", url.Values{"message": {"Czwarta wiadomość."}})
+	for _, m := range e.mailsTo("admin@dom.example.com") {
+		if strings.Contains(m.Subject, "Wiadomość od mieszkańca") {
+			n--
+		}
+	}
+	if n != 0 {
+		t.Fatal("the fourth message went through the limit")
+	}
+}
+
+func TestPendingStageDescribesWhereTheRegistrationStands(t *testing.T) {
+	e := newEnv(t)
+	tw := e.town("dom", "zarzad@example.com", "", "admin@dom.example.com")
+	ctx := context.Background()
+	e.registerOnly("dom", "ewa@example.com", "30")
+	u, _ := e.st.UserByEmail(ctx, "ewa@example.com")
+	m, _ := e.st.Membership(ctx, tw.tenant.ID, u.ID)
+	req := httptest.NewRequest(http.MethodGet, "/dom/oczekiwanie", nil)
+	d := e.srv.pendingState(req, &u, &m, nil)
+	if d.Stage != "verify_email" || !d.CanResend || !d.CanCorrect || d.Stages[1].State != "current" || d.Stages[0].State != "done" || d.Stages[2].State != "todo" {
+		t.Fatalf("unverified: %+v", d)
+	}
+	_ = e.st.MarkVerified(ctx, u.ID)
+	u, _ = e.st.UserByEmail(ctx, "ewa@example.com")
+	d = e.srv.pendingState(req, &u, &m, nil)
+	if d.Stage != "await_admin" || d.Stages[2].State != "current" || d.Stages[1].State != "done" {
+		t.Fatalf("verified: %+v", d)
+	}
+	m.Status = "blocked"
+	if d = e.srv.pendingState(req, &u, &m, nil); d.Stage != "blocked" || d.CanCorrect || !d.AdminContact {
+		t.Fatalf("blocked: %+v", d)
+	}
 }
