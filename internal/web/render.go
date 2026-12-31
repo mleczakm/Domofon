@@ -28,26 +28,31 @@ func mustLoc(name string) *time.Location {
 var months = []string{"stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"}
 
 // humanTime renders "dziś, 13:21", "wczoraj, 08:12" or "15 grudnia, 18:40".
-func humanTime(t time.Time) string {
+func humanTime(t time.Time) string { return humanTimeAt(t, time.Now()) }
+
+func humanTimeAt(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	t = t.In(warsaw)
-	now := time.Now().In(warsaw)
-	y1, m1, d1 := t.Date()
-	y2, m2, d2 := now.Date()
+	t, now = t.In(warsaw), now.In(warsaw)
+	day := func(x time.Time) string { return x.Format(time.DateOnly) }
 	hm := t.Format("15:04")
-	switch {
-	case y1 == y2 && m1 == m2 && d1 == d2:
+	switch day(t) {
+	case day(now):
 		return "dziś, " + hm
-	case y1 == y2 && m1 == m2 && d1 == d2-1:
+	case day(now.AddDate(0, 0, -1)):
 		return "wczoraj, " + hm
-	case t.After(now) && t.YearDay() == now.YearDay()+1 && y1 == y2:
+	case day(now.AddDate(0, 0, 1)):
 		return "jutro, " + hm
-	case y1 == y2:
-		return fmt.Sprintf("%d %s, %s", d1, months[m1-1], hm)
 	}
-	return fmt.Sprintf("%d %s %d", d1, months[m1-1], y1)
+	date := fmt.Sprintf("%d %s", t.Day(), months[t.Month()-1])
+	switch {
+	case t.Year() == now.Year():
+		return date + ", " + hm
+	case t.After(now): // a message planned in December for January still says at what hour it goes out
+		return fmt.Sprintf("%s %d, %s", date, t.Year(), hm)
+	}
+	return fmt.Sprintf("%s %d", date, t.Year())
 }
 
 func daysSince(t time.Time) int { return int(time.Since(t).Hours() / 24) }
