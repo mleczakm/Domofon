@@ -1,4 +1,4 @@
-{{define "head"}}<script src="/static/announcements.js" defer></script>{{end}}
+{{define "head"}}<script src="/static/announcements.js?v={{.Asset}}" defer></script>{{end}}
 {{define "content"}}
 {{$slug := .Tenant.Slug}}
 <div class="stack">
