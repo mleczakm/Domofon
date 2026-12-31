@@ -72,7 +72,21 @@ jobs:
       contents: write
       actions: write
     steps:
+      # Two pushes close together finish CI in any order; an older commit must not be deployed over a newer one.
+      - name: Check that this is still the newest commit of main
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "value=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::main is already at $head; its own CI run makes the release"
+          fi
       - name: Date-based version
+        if: steps.newest.outputs.value == 'true'
         id: version
         env:
           TZ: Europe/Warsaw
@@ -84,6 +98,7 @@ jobs:
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
       - name: Tag and release
+        if: steps.newest.outputs.value == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.value }}
@@ -91,6 +106,7 @@ jobs:
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Release $VERSION" --generate-notes
       - name: Deploy the release
+        if: steps.newest.outputs.value == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.value }}
