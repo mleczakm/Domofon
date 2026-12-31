@@ -506,6 +506,11 @@ func TestSuperadminFlow(t *testing.T) {
 		t.Fatalf("duplicate slug accepted: %d", code)
 	}
 
+	// the superadmin does not live here, but can open the announcements
+	if code, body := boss.get("/slowackiego2/ogloszenia"); code != http.StatusOK || !strings.Contains(body, "data-ann-form") {
+		t.Fatalf("superadmin on the announcements page: %d", code)
+	}
+
 	// the first resident: approved by the superadmin, then made an admin
 	jan := e.registerAndVerify("slowackiego2", "jan@example.com", "Jan", "Kowalski", "12")
 	if !strings.Contains(e.lastMailTo("boss@example.com").Subject, "Nowe konto do akceptacji") {

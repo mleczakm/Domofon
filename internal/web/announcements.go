@@ -311,6 +311,9 @@ func (s *Server) listAnnouncements(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, m := tenantFrom(ctx), memberFrom(ctx)
 	admin := m != nil && m.IsAdmin || userFrom(ctx).IsSuperadmin
+	if m == nil { // a superadministrator who does not live here
+		m = &store.Membership{}
+	}
 	list, err := s.Store.Announcements(ctx, t.ID, *m, admin, r.URL.Query().Get("tab") == "archiwum")
 	if err != nil {
 		s.fail(w, r, err)
@@ -318,6 +321,7 @@ func (s *Server) listAnnouncements(w http.ResponseWriter, r *http.Request) {
 	}
 	if !wantsJSON(r) { // a link from a notification or an e-mail: a readable page that needs no script
 		v := s.view(w, r, "Ogłoszenia", announcementsPage{Items: list, Archive: r.URL.Query().Get("tab") == "archiwum", CanManage: admin})
+		v.Nav = "announcements"
 		s.render(w, r, http.StatusOK, "announcements.html", v)
 		return
 	}
@@ -347,6 +351,7 @@ func (s *Server) showAnnouncement(w http.ResponseWriter, r *http.Request) {
 	}
 	if !wantsJSON(r) {
 		v := s.view(w, r, a.Title, announcementsPage{Items: []store.Announcement{a}, One: true, CanManage: admin})
+		v.Nav = "announcements"
 		s.render(w, r, http.StatusOK, "announcements.html", v)
 		return
 	}

@@ -185,6 +185,16 @@ func TestAnnouncementLinksOpenAReadablePageWithoutScript(t *testing.T) {
 			t.Fatalf("%s: %d %.200s", path, code, body)
 		}
 	}
+	// the menu leads to the announcements, not to the issue list; only administrators get the editor
+	if _, body := tw.jan.get("/dom/"); !strings.Contains(body, `href="/dom/ogloszenia"`) || strings.Contains(body, "#ogloszenia") {
+		t.Fatal("the menu does not lead to the announcements page")
+	}
+	if _, body := tw.jan.get("/dom/ogloszenia"); strings.Contains(body, "data-ann-form") {
+		t.Fatal("a resident got the announcement editor")
+	}
+	if _, body := tw.admin.get("/dom/ogloszenia"); !strings.Contains(body, "data-ann-form") {
+		t.Fatal("the administrator has no announcement editor")
+	}
 	n := store.Notification{Kind: "announcement"}
 	if n.Path("dom") != "/dom/ogloszenia" || (store.Notification{Number: 7}).Path("dom") != "/dom/sprawy/7" {
 		t.Fatal("notification paths")

@@ -1,3 +1,4 @@
+// The administrator's view of the announcements page: it replaces the plain list the server renders for everyone.
 (() => {
   'use strict';
   const panel = document.querySelector('[data-announcements]');
@@ -10,7 +11,7 @@
   const api = panel.dataset.announcements;
   const admin = panel.dataset.annAdmin;
   const csrf = form?.querySelector('[name=_csrf]').value;
-  let archived = false; let revision = 0; let formRevision = 0;
+  let archived = new URLSearchParams(location.search).get('tab') === 'archiwum'; let revision = 0; let formRevision = 0;
   if (form) form.addEventListener('input', () => { formRevision++; });
   const put = (parent, tag, value) => { const el = document.createElement(tag); el.textContent = value; parent.append(el); return el; };
   const button = (parent, label) => { const el = put(parent, 'button', label); el.type = 'button'; el.className = 'btn'; return el; };
@@ -42,7 +43,7 @@
       if (!data.announcements.length) { put(list, 'p', archived ? 'Archiwum jest puste.' : 'Nie ma ogłoszeń.'); return; }
       data.announcements.forEach(a => {
         const card = document.createElement('article'); card.className = 'card stack';
-        put(card, 'h3', a.title);
+        put(card, 'h2', a.title);
         const states = {draft:'Szkic', scheduled:'Zaplanowane', published:'Opublikowane', archived:'Archiwalne'};
         let meta = states[a.state] || a.state;
         if (a.pinned) meta += ' · Przypięte';
@@ -127,9 +128,8 @@
     } catch (_) { if (requestRevision === revision) list.textContent = 'Nie udało się pobrać ogłoszeń. Spróbuj ponownie.'; }
   }
   panel.hidden = false;
-  panel.addEventListener('toggle', () => { if (panel.open) load(); });
-  const openFromHash = () => { if (location.hash === '#ogloszenia') { panel.open = true; panel.scrollIntoView(); } };
-  window.addEventListener('hashchange', openFromHash); openFromHash();
+  document.querySelector('[data-ann-static]').hidden = true;
+  load();
   current.addEventListener('click', () => { archived = false; load(); });
   archive.addEventListener('click', () => { archived = true; load(); });
   if (form) form.addEventListener('submit', async event => {

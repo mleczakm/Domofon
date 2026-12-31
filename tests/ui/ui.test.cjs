@@ -400,8 +400,11 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     const nojs=await browser.newPage({javaScriptEnabled:false,viewport:{width:390,height:844}});
     await login(nojs,'piotr@example.com'); await nojs.goto(url+'/slowackiego2/');
     assert.ok(await nojs.locator('.issue').count()>0);
-    assert.ok(await nojs.locator('[data-ann-link]').first().isHidden());
-    assert.ok(await nojs.locator('[data-announcements]').isHidden());
+    await nojs.locator('.account-menu summary').click();
+    await nojs.waitForTimeout(700); // animacja otwierania menu
+    await nojs.locator('.account-menu').getByRole('link',{name:'Ogłoszenia'}).click();
+    assert.match(nojs.url(),/\/slowackiego2\/ogloszenia$/);
+    assert.ok(await nojs.getByRole('heading',{name:'Brak ogłoszeń'}).isVisible());
     await nojs.goto(url+'/slowackiego2/sprawy/nowa');
     await nojs.locator('#title').fill('Sprawa bez JavaScript');
     await nojs.locator('#body').fill('Testowy opis wysłany przez formularz bez JavaScript.');
@@ -639,8 +642,11 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     const announcementsAdmin=await browser.newPage({storageState:adminState});
     const announcementsResident=await browser.newPage({storageState:janState});
     await announcementsAdmin.goto(url+'/slowackiego2/');
+    await announcementsAdmin.locator('.tenant-nav').getByRole('link',{name:'Ogłoszenia'}).click();
+    await announcementsAdmin.waitForURL('**/slowackiego2/ogloszenia');
+    assert.equal(await announcementsAdmin.locator('.tenant-nav [aria-current=page]').innerText(),'Ogłoszenia');
     const adminAnnouncements=announcementsAdmin.locator('[data-announcements]');
-    await adminAnnouncements.locator('summary').first().click();
+    assert.ok(await announcementsAdmin.locator('[data-ann-static]').isHidden());
     await adminAnnouncements.getByText('Nie ma ogłoszeń.').waitFor();
     await adminAnnouncements.getByText('Przygotuj ogłoszenie').click();
     await adminAnnouncements.locator('#ann-title').fill('Testowy przegląd instalacji');
@@ -668,17 +674,18 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await draftAnnouncement.getByText('ważne do',{exact:false}).waitFor();
 
     await announcementsResident.goto(url+'/slowackiego2/');
-    const residentAnnouncements=announcementsResident.locator('[data-announcements]');
+    const residentAnnouncements=announcementsResident.locator('[data-ann-static]');
     await announcementsResident.locator('.account-menu summary').click();
     await announcementsResident.locator('.account-menu').getByRole('link',{name:'Ogłoszenia'}).click();
-    assert.equal(await residentAnnouncements.evaluate(e=>e.open),true);
-    await residentAnnouncements.getByText('Nie ma ogłoszeń.').waitFor();
+    await announcementsResident.waitForURL('**/slowackiego2/ogloszenia');
+    assert.equal(await announcementsResident.locator('[data-announcements]').count(),0,'mieszkaniec nie dostaje panelu zarządzania');
+    await residentAnnouncements.getByText('Brak ogłoszeń').waitFor();
     assert.equal(await residentAnnouncements.getByText('Testowy przegląd instalacji').count(),0);
     await draftAnnouncement.getByRole('button',{name:'Podgląd publikacji'}).click();
     await draftAnnouncement.getByText(/Odbiorcy: 1\./).waitFor();
     await draftAnnouncement.getByRole('button',{name:'Potwierdź publikację'}).click();
     await draftAnnouncement.getByText('Opublikowane',{exact:false}).waitFor();
-    await residentAnnouncements.getByRole('button',{name:'Aktualne'}).click();
+    await residentAnnouncements.getByRole('link',{name:'Aktualne'}).click();
     await residentAnnouncements.getByRole('heading',{name:'Testowy przegląd instalacji'}).waitFor();
     await announcementsResident.setViewportSize({width:320,height:844}); await noOverflow(announcementsResident);
     await announcementsResident.setViewportSize({width:1280,height:720});
@@ -700,7 +707,7 @@ test('syntetyczne dane: responsywność i podstawowe ścieżki', {timeout: 12000
     await editedAnnouncement.getByRole('button',{name:'Archiwizuj',exact:true}).click();
     await editedAnnouncement.getByRole('button',{name:'Potwierdź archiwizację'}).click();
     await adminAnnouncements.getByText('Nie ma ogłoszeń.').waitFor();
-    await residentAnnouncements.getByRole('button',{name:'Archiwum'}).click();
+    await residentAnnouncements.getByRole('link',{name:'Archiwum'}).click();
     await residentAnnouncements.getByRole('heading',{name:'Testowy przegląd instalacji – zmiana'}).waitFor();
     await announcementsAdmin.close(); await announcementsResident.close();
     await t.test('U14: brak potwierdzonej wysyłki nie uruchamia progów oczekiwania', async () => {
